@@ -1,0 +1,18 @@
+{
+  "id": "roblox",
+  "name": "Roblox",
+  "description": "Red and gray, clean, chunky buttons",
+  "colors": {
+    "background": "#191b1e",
+    "surface": "#2b2e33",
+    "accent": "#ff3b3b",
+    "accent2": "#393b3d",
+    "text": "#ffffff",
+    "muted": "#b8bcc2"
+  },
+  "font": "Montserrat",
+  "radius": 10,
+  "glow": false,
+  "gradient": null,
+  "background_image": null
+}

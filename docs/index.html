@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Kobra GUI themes</title>
+<style>
+  body{font-family:system-ui,sans-serif;background:#0b0e14;color:#eee;
+       max-width:900px;margin:24px auto;padding:0 16px}
+  h1{color:#00ffcc}
+  .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(240px,1fr));gap:16px}
+  .card{border-radius:14px;padding:18px;border:2px solid}
+  .card h3{margin:0 0 6px}
+  .card p{margin:0 0 12px;opacity:.85}
+  .card button{font-weight:700;padding:10px 16px;border:0;cursor:pointer;color:#fff}
+  .card code{display:block;margin-top:10px;font-size:12px;word-break:break-all;opacity:.8}
+  .muted{color:#9aa7b8}
+</style>
+</head>
+<body>
+<h1>Kobra GUI themes</h1>
+<p class="muted">Pick a theme in your printer GUI settings
+(<code>http://PRINTER-IP:7137/settings</code>), or copy a theme URL below
+and paste it as a custom theme. Want your own design? Fork the repo, edit a
+JSON file in <code>docs/themes/</code> and enable GitHub Pages.</p>
+<div class="grid" id="grid">Loading themes…</div>
+<script>
+fetch('themes.json').then(r => r.json()).then(async data => {
+  const grid = document.getElementById('grid');
+  grid.innerHTML = '';
+  for (const entry of data.themes) {
+    let t = entry;
+    try { t = await (await fetch('themes/' + entry.id + '.json')).json(); }
+    catch (e) { /* fall back to index entry */ }
+    const c = t.colors || {};
+    const card = document.createElement('div');
+    card.className = 'card';
+    card.style.background = t.gradient || c.surface || '#222';
+    card.style.borderColor = c.accent || '#888';
+    card.style.color = c.text || '#eee';
+    card.style.borderRadius = (t.radius != null ? t.radius : 12) + 'px';
+    if (t.glow) card.style.boxShadow = '0 0 16px ' + (c.accent || '#888') + '88';
+    card.innerHTML = '<h3></h3><p></p><button>Preview button</button><code></code>';
+    card.querySelector('h3').textContent = t.name;
+    card.querySelector('p').textContent = t.description || '';
+    const btn = card.querySelector('button');
+    btn.style.background = c.accent2 || '#555';
+    btn.style.borderRadius = (t.radius != null ? t.radius : 12) + 'px';
+    card.querySelector('code').textContent = entry.url;
+    grid.appendChild(card);
+  }
+}).catch(e => {
+  document.getElementById('grid').textContent = 'Could not load themes.json: ' + e;
+});
+</script>
+</body>
+</html>

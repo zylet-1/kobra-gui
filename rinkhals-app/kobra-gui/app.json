@@ -1,0 +1,31 @@
+{
+    "$version": "1",
+    "name": "Kobra GUI",
+    "description": "Themed printer dashboard with themes from GitHub Pages. Pick the theme right here in the app settings; web page on port 7137",
+    "version": "1.0",
+    "depends": [],
+    "requirements": { "cpu": 0, "memory": 0 },
+    "properties": {
+        "theme": {
+            "display": "Theme",
+            "type": "enum",
+            "options": ["geometry-dash", "fortnite", "skibidi", "minecraft", "roblox", "neon-night", "clean-light", "custom"],
+            "default": "geometry-dash"
+        },
+        "custom_theme_url": {
+            "display": "Custom theme URL (used when Theme = custom)",
+            "type": "text",
+            "default": ""
+        },
+        "themes_url": {
+            "display": "Themes list URL (themes.json on GitHub Pages)",
+            "type": "text",
+            "default": "https://zylet-1.github.io/kobra-gui/themes.json",
+            "advanced": true
+        },
+        "status": {
+            "display": "Kobra GUI status",
+            "type": "report"
+        }
+    }
+}

@@ -1,0 +1,18 @@
+{
+  "id": "skibidi",
+  "name": "Skibidi",
+  "description": "Crazy bright colors, huge rounding, strong contrast",
+  "colors": {
+    "background": "#12002e",
+    "surface": "#3d0066",
+    "accent": "#ff2ea6",
+    "accent2": "#00e5ff",
+    "text": "#fffbe6",
+    "muted": "#ffd6f2"
+  },
+  "font": "Bungee",
+  "radius": 28,
+  "glow": true,
+  "gradient": "linear-gradient(140deg,#ff2ea6,#7b2eff 45%,#00e5ff)",
+  "background_image": null
+}

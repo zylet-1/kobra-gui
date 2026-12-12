@@ -1,0 +1,18 @@
+{
+  "id": "fortnite",
+  "name": "Fortnite",
+  "description": "Purple-blue gradient, bright accents, rounded cards",
+  "colors": {
+    "background": "#1b0f3b",
+    "surface": "#2d1b69",
+    "accent": "#ffe600",
+    "accent2": "#9d4dff",
+    "text": "#ffffff",
+    "muted": "#c4b5fd"
+  },
+  "font": "Rubik",
+  "radius": 18,
+  "glow": true,
+  "gradient": "linear-gradient(150deg,#3b0f6e,#1e5eff 70%,#00c2ff)",
+  "background_image": null
+}

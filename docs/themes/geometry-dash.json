@@ -1,0 +1,18 @@
+{
+  "id": "geometry-dash",
+  "name": "Geometry Dash",
+  "description": "Neon blue-green on dark, glowing edges, square buttons",
+  "colors": {
+    "background": "#050a1f",
+    "surface": "#0b1e4b",
+    "accent": "#00ffcc",
+    "accent2": "#00a2ff",
+    "text": "#eafff8",
+    "muted": "#7fb8d8"
+  },
+  "font": "Orbitron",
+  "radius": 4,
+  "glow": true,
+  "gradient": "linear-gradient(160deg,#050a1f,#0a2a6b 60%,#003d33)",
+  "background_image": null
+}

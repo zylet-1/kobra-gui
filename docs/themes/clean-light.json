@@ -1,0 +1,18 @@
+{
+  "id": "clean-light",
+  "name": "Clean Light",
+  "description": "Bright and minimal",
+  "colors": {
+    "background": "#f4f6f8",
+    "surface": "#ffffff",
+    "accent": "#0077cc",
+    "accent2": "#00a2ff",
+    "text": "#1a2433",
+    "muted": "#6b7a8d"
+  },
+  "font": "Inter",
+  "radius": 14,
+  "glow": false,
+  "gradient": null,
+  "background_image": null
+}

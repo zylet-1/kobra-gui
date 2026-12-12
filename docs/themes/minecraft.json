@@ -1,0 +1,18 @@
+{
+  "id": "minecraft",
+  "name": "Minecraft",
+  "description": "Green and brown, pixel vibe, sharp edges",
+  "colors": {
+    "background": "#1a2410",
+    "surface": "#2e3d1e",
+    "accent": "#5fc93c",
+    "accent2": "#8a5a2b",
+    "text": "#f2ffe8",
+    "muted": "#b8d89a"
+  },
+  "font": "VT323",
+  "radius": 0,
+  "glow": false,
+  "gradient": "linear-gradient(180deg,#87ceeb 0%,#3d6b1e 45%,#241708 100%)",
+  "background_image": null
+}

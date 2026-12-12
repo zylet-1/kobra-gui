@@ -1,0 +1,18 @@
+{
+  "id": "neon-night",
+  "name": "Neon Night",
+  "description": "Black with pink and cyan neon",
+  "colors": {
+    "background": "#000000",
+    "surface": "#0d0d17",
+    "accent": "#ff2e88",
+    "accent2": "#00f0ff",
+    "text": "#f5f5ff",
+    "muted": "#8a8ab0"
+  },
+  "font": "Rajdhani",
+  "radius": 12,
+  "glow": true,
+  "gradient": "radial-gradient(circle at 50% 0%,#1a0533,#000000 70%)",
+  "background_image": null
+}

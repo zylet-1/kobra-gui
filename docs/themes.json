@@ -1,0 +1,46 @@
+{
+  "themes": [
+    {
+      "id": "geometry-dash",
+      "name": "Geometry Dash",
+      "description": "Neon blue-green on dark, glowing edges, square buttons",
+      "url": "https://zylet-1.github.io/kobra-gui/themes/geometry-dash.json"
+    },
+    {
+      "id": "fortnite",
+      "name": "Fortnite",
+      "description": "Purple-blue gradient, bright accents, rounded cards",
+      "url": "https://zylet-1.github.io/kobra-gui/themes/fortnite.json"
+    },
+    {
+      "id": "skibidi",
+      "name": "Skibidi",
+      "description": "Crazy bright colors, huge rounding, strong contrast",
+      "url": "https://zylet-1.github.io/kobra-gui/themes/skibidi.json"
+    },
+    {
+      "id": "minecraft",
+      "name": "Minecraft",
+      "description": "Green and brown, pixel vibe, sharp edges",
+      "url": "https://zylet-1.github.io/kobra-gui/themes/minecraft.json"
+    },
+    {
+      "id": "roblox",
+      "name": "Roblox",
+      "description": "Red and gray, clean, chunky buttons",
+      "url": "https://zylet-1.github.io/kobra-gui/themes/roblox.json"
+    },
+    {
+      "id": "neon-night",
+      "name": "Neon Night",
+      "description": "Black with pink and cyan neon",
+      "url": "https://zylet-1.github.io/kobra-gui/themes/neon-night.json"
+    },
+    {
+      "id": "clean-light",
+      "name": "Clean Light",
+      "description": "Bright and minimal",
+      "url": "https://zylet-1.github.io/kobra-gui/themes/clean-light.json"
+    }
+  ]
+}
