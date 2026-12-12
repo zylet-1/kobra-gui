@@ -1,10 +1,31 @@
 # Kobra GUI
 
-A themed web dashboard for Anycubic Kobra printers running
-[Rinkhals](https://github.com/rinkhals-community/Rinkhals), with themes
-downloaded from GitHub Pages. Change the whole look of your printer GUI in
-the app settings, or publish your own design.
+**Version 1.1.0 — big fix: themes now apply to the whole printer
+touchscreen**, not just the web page.
 
+A themed GUI for Anycubic Kobra printers running
+[Rinkhals](https://github.com/rinkhals-community/Rinkhals), with themes
+downloaded from GitHub Pages. Pick a theme in the app settings and the
+**entire touchscreen** changes color: the Anycubic home screen, menus,
+settings and print screen, plus the Rinkhals screens (Manage apps, App
+Store, Updates) — and the web dashboard to match. Or publish your own
+design.
+
+- **Touchscreen theme (new in 1.1.0):** the stock Anycubic UI (`K3SysUi`,
+  a closed Qt binary) keeps its stylesheet palette as plain-text hex colors
+  inside the binary, and the Rinkhals touch UI keeps its colors in
+  `lvgl_rinkhals.py`. Kobra GUI recolors both from the chosen theme. The
+  stock binary file on disk is never modified (Rinkhals checks its MD5 at
+  boot): a themed copy is swapped in, the UI restarts, and the stock file
+  goes back — the same dance Rinkhals itself uses for its UI patch, and the
+  themed copy is built from the Rinkhals-patched binary so the
+  Settings → Rinkhals entry keeps working. Originals are backed up in the
+  app's `screen_backup/` folder before anything changes. The screen
+  restarts once when the theme changes, **never during a print** (a change
+  made mid-print applies when the printer is back in standby). Icons and
+  the logo are images inside the stock binary and keep their stock colors;
+  backgrounds, bars, buttons, text and accents change. A reboot always
+  boots the stock UI first, then the app re-applies your theme.
 - Dashboard on port **7137**: nozzle/bed temperatures, print state and
   progress, current file and layer, ACE Pro slots, Pause / Resume / Cancel
   buttons, and links to the other Kobra Tools apps (ports 7130-7136).
@@ -31,10 +52,18 @@ the app settings, or publish your own design.
 **On the printer screen:** open Rinkhals **Manage apps**, tap the settings
 icon next to **Kobra GUI** and pick a theme from the **Theme** list
 (Geometry Dash, Fortnite, Skibidi, Minecraft, Roblox, Neon Night, Clean
-Light, or Custom). For your own design choose **custom** and paste its URL
-into **Custom theme URL**. The change applies immediately, no restart
-needed. The themes list address can be changed under the advanced
-**Themes list URL** setting.
+Light, Custom, or Default). Within a few seconds the whole touchscreen
+restarts in the new colors and returns to Manage apps. For your own design
+choose **custom** and paste its URL into **Custom theme URL**. The themes
+list address can be changed under the advanced **Themes list URL** setting.
+
+**Restore the stock look:** pick **default** in the Theme list, or set
+**Touchscreen theme** to **off** (keeps the theme on the web dashboard
+only), or stop/disable the Kobra GUI app — all three put the original
+Anycubic colors back. Over SSH you can also run
+`python /useremain/home/rinkhals/apps/kobra-gui/kobra_gui.py --restore-screen`.
+Backups of the original files live in
+`/useremain/home/rinkhals/apps/kobra-gui/screen_backup/`.
 
 **In the browser:** open `http://PRINTER-IP:7137/settings`:
 
@@ -91,7 +120,11 @@ A theme is one JSON file:
 ```
 
 - `colors` — page background, card surface, main accent, button color,
-  text and muted text (hex colors).
+  text and muted text (hex colors). The same colors drive the touchscreen:
+  `background`/`surface` become the screen backgrounds and rows, `accent`
+  (or `accent2`, when white text on `accent` would be unreadable) becomes
+  the primary-button color, and `text`/`muted` become the screen text
+  colors. `radius` also sets the Rinkhals UI button corner radius.
 - `font` — a Google Fonts family name (loaded automatically), or a system
   font name.
 - `radius` — corner rounding in pixels (0 = sharp, 28 = very round).
@@ -118,4 +151,6 @@ A theme is one JSON file:
 - `GET /status` — printer status from Moonraker (JSON)
 - `GET /themes` — theme list from GitHub Pages, cached (JSON)
 - `GET /theme` — currently applied theme (JSON)
+- `GET /screen-theme` — touchscreen theme status: selected/applied theme,
+  palette replacements, stock binary MD5, last error (JSON)
 - `POST /action` — `pause`, `resume`, `cancel`, `heaters_off` (JSON)

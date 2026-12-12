@@ -1,8 +1,13 @@
 #!/usr/bin/env python
-# Kobra GUI - themed printer dashboard (port 7137)
+# Kobra GUI 1.1.0 - themed printer dashboard (port 7137) + touchscreen theme
 # Themes are JSON files fetched from GitHub Pages (or any URL) and cached
-# locally, so the GUI keeps working without internet.
-import json, os, re, time
+# locally, so the GUI keeps working without internet. Since 1.1.0 the chosen
+# theme is also applied to the whole printer touchscreen: the stock Anycubic
+# UI (K3SysUi, a closed Qt binary whose QSS palette is plain text inside the
+# binary) and the Rinkhals touch UI (Python/LVGL, colors in lvgl_rinkhals.py).
+# See apply_screen_theme() below for how that is done safely and reversibly.
+import hashlib, json, os, re, shutil, signal, socket, struct, subprocess
+import sys, threading, time, zlib
 try:
     from http.server import BaseHTTPRequestHandler, HTTPServer
     from urllib.request import Request, urlopen
@@ -24,8 +29,19 @@ CONFIG_FILE = os.environ.get("KOBRA_GUI_CONFIG", APP_ROOT + ".config")
 THEME_CACHE = os.path.join(APP_ROOT, "theme_cache.json")
 THEMES_CACHE = os.path.join(APP_ROOT, "themes_cache.json")
 DEFAULT_INDEX = "https://zylet-1.github.io/kobra-gui/themes.json"
+# Touchscreen theming (1.1.0). Paths can be overridden for local tests.
+GK_DIR = os.environ.get("KOBRA_GUI_GK_DIR", "/userdata/app/gk")
+LVGL_UI_FILE = os.environ.get(
+    "KOBRA_GUI_LVGL_UI",
+    "/useremain/rinkhals/.current/opt/rinkhals/ui/lvgl_rinkhals.py")
+RINKHALS_UI_SH = os.environ.get(
+    "KOBRA_GUI_RINKHALS_UI_SH",
+    "/useremain/rinkhals/.current/opt/rinkhals/ui/rinkhals-ui.sh")
+SCREEN_BACKUP_DIR = os.path.join(APP_ROOT, "screen_backup")
+SCREEN_STATE = os.path.join(APP_ROOT, "screen_theme.json")
+VERSION = "1.1.0"
 THEME_IDS = ["geometry-dash", "fortnite", "skibidi", "minecraft", "roblox",
-             "neon-night", "clean-light", "custom"]
+             "neon-night", "clean-light", "custom", "default"]
 _last_fetch = {"url": None, "time": 0}
 
 # Built-in theme, used when GitHub Pages is unreachable and no cache exists.
@@ -41,6 +57,23 @@ DEFAULT_THEME = {
     "radius": 4,
     "glow": True,
     "gradient": "linear-gradient(160deg,#050a1f,#0a2a6b 60%,#003d33)",
+    "background_image": None,
+}
+
+# Stock Anycubic look, used for the "default" theme: picking it restores the
+# original touchscreen colors (and gives the web dashboard a matching look).
+STOCK_THEME = {
+    "id": "default",
+    "name": "Default (stock)",
+    "description": "Original Anycubic colors, no touchscreen theming",
+    "colors": {
+        "background": "#1e1e1e", "surface": "#4b4b4b", "accent": "#438dff",
+        "accent2": "#438dff", "text": "#ffffff", "muted": "#999999",
+    },
+    "font": "sans-serif",
+    "radius": 8,
+    "glow": False,
+    "gradient": None,
     "background_image": None,
 }
 
@@ -81,6 +114,9 @@ def load_settings():
         theme = "geometry-dash"
     return {
         "theme": theme,
+        # "off" keeps the theme on the web dashboard only and restores the
+        # stock touchscreen colors.
+        "screen_theme": "off" if s.get("screen_theme") == "off" else "on",
         "themes_url": s.get("themes_url") or DEFAULT_INDEX,
         "custom_theme_url": s.get("custom_theme_url") or "",
         # aliases used by the web settings page
@@ -99,6 +135,8 @@ def save_settings(updates):
 
 
 def desired_theme_url(settings):
+    if settings["theme"] == "default":
+        return None
     if settings["theme"] == "custom":
         return settings["custom_theme_url"] or None
     index = settings["themes_url"]
@@ -107,17 +145,86 @@ def desired_theme_url(settings):
     return index.rstrip("/") + "/themes/" + settings["theme"] + ".json"
 
 
+def local_ip():
+    """Printer's LAN address, or None when it cannot be determined.
+
+    Tries the usual Wi-Fi/Ethernet interfaces first, then the address the
+    kernel would use for outbound traffic. Tailscale (100.64.0.0/10) and
+    loopback addresses are skipped: the Manage apps status is read on the
+    printer screen, so it should show the address a phone on the home
+    network can open.
+    """
+    candidates = []
+    try:
+        import fcntl, struct
+        for iface in ("wlan0", "eth0", "wlan1", "eth1", "br0"):
+            try:
+                s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+                try:
+                    packed = fcntl.ioctl(
+                        s.fileno(), 0x8915,  # SIOCGIFADDR
+                        struct.pack("256s", iface[:15].encode()))
+                    candidates.append(socket.inet_ntoa(packed[20:24]))
+                finally:
+                    s.close()
+            except Exception:
+                pass
+    except Exception:
+        pass
+    if not candidates:
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            try:
+                s.connect(("8.8.8.8", 80))
+                candidates.append(s.getsockname()[0])
+            finally:
+                s.close()
+        except Exception:
+            pass
+    for ip in candidates:
+        parts = ip.split(".")
+        if len(parts) != 4 or parts[0] in ("127", "0", "169"):
+            continue
+        if parts[0] == "100" and 64 <= int(parts[1]) <= 127:
+            continue  # Tailscale CGNAT range, not the LAN address
+        return ip
+    return None
+
+
 def publish_report(theme):
     """Status shown in Manage apps (report property)."""
     try:
         d = "/tmp/rinkhals/apps"
         if not os.path.isdir(d):
             os.makedirs(d)
-        save_json(os.path.join(d, "kobra-gui.config"),
-                  {"status": "Theme: %s - http://PRINTER-IP:%d/"
-                             % (theme["name"], PORT)})
+        ip = local_ip()
+        screen = load_json(SCREEN_STATE, {}) or {}
+        screen_note = ""
+        if screen.get("theme_id"):
+            screen_note = " - screen: %s" % screen["theme_id"]
+        if ip:
+            status = "Theme: %s%s - http://%s:%d/" % (
+                theme["name"], screen_note, ip, PORT)
+        else:
+            status = "Theme: %s%s - port %d" % (theme["name"], screen_note, PORT)
+        save_json(os.path.join(d, "kobra-gui.config"), {"status": status})
     except Exception:
         pass
+
+
+def report_loop():
+    """Keep the Manage apps status fresh without waiting for a request.
+
+    Runs at startup and then periodically, so the status shows up right
+    after boot and follows theme changes made on the printer screen.
+    current_theme() re-reads the settings file and publishes the report.
+    """
+    while True:
+        try:
+            current_theme()
+        except Exception:
+            pass
+        time.sleep(60)
 
 
 def fetch_json(url, timeout=6):
@@ -165,6 +272,11 @@ def sanitize_theme(t):
 def current_theme():
     """Theme chosen in Manage apps; fetched from Pages and cached locally."""
     settings = load_settings()
+    if settings["theme"] == "default":
+        theme = dict(STOCK_THEME)
+        theme["colors"] = dict(STOCK_THEME["colors"])
+        publish_report(theme)
+        return theme
     url = desired_theme_url(settings)
     cached = load_json(THEME_CACHE, None) or {}
     if url and cached.get("url") != url:
@@ -373,7 +485,11 @@ def settings_page():
 <p><a href="/">&larr; Back to dashboard</a></p>
 <p class="muted">You can also change the theme on the printer screen:
 Rinkhals <b>Manage apps</b> &rarr; <b>Kobra GUI</b> &rarr; settings icon.
-Both places save to the same config file.</p>
+Both places save to the same config file. Since 1.1.0 the theme also
+recolors the whole printer touchscreen (home screen, menus, settings and
+the Rinkhals screens); the screen restarts once when the theme changes,
+never during a print. Pick <b>default</b> there to restore the stock
+Anycubic colors.</p>
 <div class="card"><h3>Pick a theme from GitHub Pages</h3>
 <p class="muted">Current theme: <b>%(theme_name)s</b></p>
 <select id="themes"><option>Loading themes…</option></select>
@@ -418,6 +534,634 @@ loadThemes();
                                                         DEFAULT_INDEX)}
 
 
+# ---------------------------------------------------------------------------
+# Touchscreen theming (1.1.0 "big fix": themes apply to the whole printer)
+#
+# How the Kobra touchscreen works (verified on a Kobra 3 V2, Rinkhals
+# 20261203_01, Anycubic firmware 1.1.2.8):
+#   * Home screen, menus, settings, print screen: ./K3SysUi in
+#     /userdata/app/gk - a closed-source Qt Widgets binary (linuxfb on
+#     /dev/fb0, 480x272 rotated). There are no external QML/QSS/image files;
+#     its stylesheets (:/CommonStyle.qss etc.) and PNG icons are embedded Qt
+#     resources. Crucially the QSS palette is plain text inside the binary:
+#     #000000 (home background), #292929 (bottom bar), #438DFF (Print
+#     button), #1E1E1E, #4B4B4B, #424242, #999999, #FFFFFF and friends occur
+#     hundreds of times as ASCII hex colors.
+#   * Rinkhals screens (Manage apps, App Store, Updates, Settings):
+#     opt/rinkhals/ui/rinkhals-ui.py, a Python/LVGL app whose colors are
+#     constants at the top of lvgl_rinkhals.py (COLOR_PRIMARY etc.).
+#   * gkapi/gklib do printer control and draw nothing.
+#
+# So a theme is applied by same-length hex-color replacement in a *copy* of
+# K3SysUi plus rewriting the COLOR_* constants in lvgl_rinkhals.py.
+#
+# Safety, mirroring Rinkhals' own binary-patch dance in start.sh:
+#   * The stock K3SysUi file on disk is NEVER modified permanently. Rinkhals
+#     verifies its MD5 at boot and would skip its own patch (losing the
+#     Rinkhals menu entry) if the file changed. Instead: the themed copy is
+#     swapped in at the stock path, K3SysUi is restarted, then the stock file
+#     is swapped back while the themed binary keeps running from its deleted
+#     inode - exactly what Rinkhals does with K3SysUi.patch.
+#   * The themed copy is built from K3SysUi.patch (the Rinkhals-patched
+#     binary Rinkhals keeps next to the stock one), so the Settings >
+#     Rinkhals entry keeps working. Without it, the stock binary is used.
+#   * Originals are backed up in screen_backup/ next to this app (stock
+#     K3SysUi, K3SysUi.patch, lvgl_rinkhals.py) before anything changes, and
+#     the stock file is restored from backup if it ever differs.
+#   * The UI is only restarted while Moonraker reports "standby" - never
+#     during a print, pause or error screen. A theme change made mid-print
+#     is applied once the printer is back to standby.
+#   * Reverting: pick theme "default" (or Screen theme = off) in Manage
+#     apps, stop/disable the app, or run: python kobra_gui.py --restore-screen
+#     That restarts K3SysUi from the unmodified Rinkhals-patched binary and
+#     restores lvgl_rinkhals.py from backup. A plain reboot also always
+#     boots the stock UI first; this app re-applies the theme afterwards.
+#   * Icons/logo are PNGs inside the binary and keep their stock colors;
+#     only the palette (backgrounds, bars, buttons, text, accents) changes.
+# ---------------------------------------------------------------------------
+
+_screen_lock = threading.Lock()
+_screen_last_error = [None]
+
+
+def _rgb(hex_color):
+    h = hex_color.lstrip("#")
+    if len(h) == 3:
+        h = "".join(c * 2 for c in h)
+    return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
+
+
+def _hex(rgb):
+    return "#%02x%02x%02x" % tuple(max(0, min(255, int(round(v)))) for v in rgb)
+
+
+def _mix(a, b, t):
+    """t=0 -> a, t=1 -> b."""
+    ra, rb = _rgb(a), _rgb(b)
+    return _hex(tuple(ra[i] + (rb[i] - ra[i]) * t for i in range(3)))
+
+
+def _contrast_white(hex_color):
+    def lum(c):
+        v = c / 255.0
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = _rgb(hex_color)
+    return 1.05 / (0.2126 * lum(r) + 0.7152 * lum(g) + 0.0722 * lum(b) + 0.05)
+
+
+def screen_palette(theme):
+    """Map the stock K3SysUi palette onto a theme's colors.
+
+    Returns {stock_hex_upper_without_hash: themed_hex}. Replacement is
+    same-length (#RRGGBB -> #RRGGBB) and single-pass, so it cannot cascade.
+    Status colors (pure red/green, heater orange-reds) are left alone.
+    """
+    c = theme["colors"]
+    bg, surface = c["background"], c["surface"]
+    accent, accent2 = c["accent"], c["accent2"]
+    text, muted = c["text"], c["muted"]
+    # Primary button (#438DFF, white label): use the theme accent unless
+    # white text on it would be unreadable (neon green/yellow), then accent2.
+    primary = accent if _contrast_white(accent) >= 1.8 else accent2
+    return {
+        "000000": _mix(bg, "#000000", 0.45),      # home background
+        "1E1E1E": bg,                             # page background
+        "1F1F1F": bg,
+        "292929": _mix(bg, surface, 0.55),        # bottom bar / cards
+        "333333": _mix(bg, surface, 0.7),
+        "353535": _mix(bg, surface, 0.8),
+        "424242": _mix(surface, bg, 0.2),         # panels
+        "4B4B4B": surface,                        # buttons / list rows
+        "4D4D4D": _mix(surface, text, 0.08),
+        "6F6F6F": _mix(muted, surface, 0.45),
+        "808080": muted,
+        "818799": muted,
+        "8C8C92": muted,                          # bottom-bar icons tint
+        "8F8F8F": muted,
+        "959595": muted,
+        "999999": muted,                          # secondary text
+        "B3B3B3": _mix(muted, text, 0.4),
+        "D9D9D9": _mix(text, muted, 0.25),
+        "FFFFFF": text,                           # main text
+        "438DFF": primary,                        # Print / primary button
+        "0092FF": primary,
+        "2F97FF": _mix(primary, accent, 0.3),
+        "77ADFF": _mix(primary, "#ffffff", 0.3),
+        "43F8FF": _mix(accent, "#ffffff", 0.25),
+        "B4F3FF": _mix(accent, "#ffffff", 0.6),
+        "FF7538": accent,                         # orange accents
+        "FF6A14": _mix(accent, "#000000", 0.1),
+        "FF9160": _mix(accent, "#ffffff", 0.25),
+        "FFC196": _mix(accent, "#ffffff", 0.5),
+    }, primary
+
+
+def _md5(path):
+    h = hashlib.md5()
+    with open(path, "rb") as f:
+        while True:
+            chunk = f.read(65536)
+            if not chunk:
+                break
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def _pids_by_cmdline(needle, exact_arg=None):
+    pids = []
+    try:
+        names = os.listdir("/proc")
+    except Exception:
+        return pids
+    for name in names:
+        if not name.isdigit() or int(name) == os.getpid():
+            continue
+        try:
+            with open("/proc/%s/cmdline" % name, "rb") as f:
+                args = [a.decode("utf-8", "replace")
+                        for a in f.read().split(b"\0") if a]
+        except Exception:
+            continue
+        if exact_arg is not None:
+            if args and os.path.basename(args[0]) == exact_arg:
+                pids.append(int(name))
+        elif any(needle in a for a in args):
+            pids.append(int(name))
+    return pids
+
+
+def _printer_state():
+    try:
+        res = moonraker("/printer/objects/query?print_stats")
+        return res["result"]["status"]["print_stats"].get("state")
+    except Exception:
+        return None
+
+
+def _backup_screen_originals(stock_path, patch_path):
+    """Copy pristine originals into screen_backup/ once; return stock MD5."""
+    if not os.path.isdir(SCREEN_BACKUP_DIR):
+        os.makedirs(SCREEN_BACKUP_DIR)
+    stock_md5 = _md5(stock_path)
+    backup_stock = os.path.join(SCREEN_BACKUP_DIR, "K3SysUi.stock")
+    state = load_json(SCREEN_STATE, {}) or {}
+    known_stock_md5 = state.get("stock_md5")
+    if os.path.exists(backup_stock):
+        # The file at the stock path must be the stock binary; if a previous
+        # swap was interrupted and left a themed/patched binary there,
+        # restore the stock one so Rinkhals' boot MD5 check still passes.
+        if known_stock_md5 and stock_md5 != known_stock_md5 \
+                and _md5(backup_stock) == known_stock_md5:
+            shutil.copyfile(backup_stock, stock_path + ".kobra-gui-restore")
+            os.rename(stock_path + ".kobra-gui-restore", stock_path)
+            stock_md5 = known_stock_md5
+    else:
+        shutil.copyfile(stock_path, backup_stock)
+    backup_patch = os.path.join(SCREEN_BACKUP_DIR, "K3SysUi.rinkhals-patch")
+    if os.path.exists(patch_path) and not os.path.exists(backup_patch):
+        shutil.copyfile(patch_path, backup_patch)
+    backup_lvgl = os.path.join(SCREEN_BACKUP_DIR, "lvgl_rinkhals.py.orig")
+    if os.path.exists(LVGL_UI_FILE) and not os.path.exists(backup_lvgl):
+        # Only back up a pristine file (no Kobra GUI marker in it yet).
+        with open(LVGL_UI_FILE) as f:
+            if "Kobra GUI screen theme" not in f.read():
+                shutil.copyfile(LVGL_UI_FILE, backup_lvgl)
+    return stock_md5
+
+
+def _patch_lvgl_ui(theme, primary):
+    """Recolor the Rinkhals touch UI; theme=None restores the original."""
+    if not os.path.exists(LVGL_UI_FILE):
+        return False
+    backup_lvgl = os.path.join(SCREEN_BACKUP_DIR, "lvgl_rinkhals.py.orig")
+    if theme is None:
+        if os.path.exists(backup_lvgl):
+            shutil.copyfile(backup_lvgl, LVGL_UI_FILE)
+            _clear_lvgl_cache()
+            return True
+        return False
+    c = theme["colors"]
+    colors = {
+        "COLOR_PRIMARY": primary,
+        "COLOR_BACKGROUND": c["background"],
+        "COLOR_TEXT": c["text"],
+        "COLOR_SECONDARY": _mix(c["surface"], c["muted"], 0.4),
+        "COLOR_SUBTITLE": c["muted"],
+        "COLOR_DISABLED": c["muted"],
+        "COLOR_SHADOW": c["surface"],
+    }
+    with open(LVGL_UI_FILE) as f:
+        src = f.read()
+    marker = "# Kobra GUI screen theme: %s (original backed up in %s)" % (
+        theme["id"], backup_lvgl)
+    if src.startswith("# Kobra GUI screen theme:"):
+        src = marker + src[src.find("\n"):]
+    else:
+        src = marker + "\n" + src
+    for name, hex_color in colors.items():
+        r, g, b = _rgb(hex_color)
+        src, n = re.subn(r"^%s = .*$" % name,
+                         "%s = lv.color_make(%d, %d, %d)" % (name, r, g, b),
+                         src, count=1, flags=re.M)
+        if n == 0:
+            raise RuntimeError("%s not found in lvgl_rinkhals.py" % name)
+    # Button corner radius follows the theme (first radius in the file is
+    # the screen style's 0, the button style is the dpx(8) one).
+    radius = max(0, min(20, int(theme.get("radius", 8))))
+    src = src.replace("set_radius(lv.dpx(8))",
+                      "set_radius(lv.dpx(%d))" % radius, 1)
+    tmp = LVGL_UI_FILE + ".kobra-gui-tmp"
+    with open(tmp, "w") as f:
+        f.write(src)
+    os.rename(tmp, LVGL_UI_FILE)
+    _clear_lvgl_cache()
+    return True
+
+
+def _clear_lvgl_cache():
+    cache_dir = os.path.join(os.path.dirname(LVGL_UI_FILE), "__pycache__")
+    try:
+        for name in os.listdir(cache_dir):
+            if name.startswith("lvgl_rinkhals"):
+                os.remove(os.path.join(cache_dir, name))
+    except Exception:
+        pass
+
+
+def _recolor_bytes(data, palette):
+    """Single-pass same-length palette replacement; return (data, count)."""
+    count = [0]
+    pattern = re.compile(rb"#([0-9a-fA-F]{6})\b")
+
+    def repl(m):
+        themed = palette.get(m.group(1).decode().upper())
+        if themed:
+            count[0] += 1
+            return themed.encode()
+        return m.group(0)
+    return pattern.sub(repl, data), count[0]
+
+
+def _best_compress(raw, slot):
+    """Smallest zlib stream for raw, or None when it cannot fit the slot."""
+    best = None
+    for strategy in (zlib.Z_DEFAULT_STRATEGY, zlib.Z_FILTERED,
+                     zlib.Z_RLE, zlib.Z_HUFFMAN_ONLY):
+        for mem_level in (9, 8):
+            try:
+                comp = zlib.compressobj(9, zlib.DEFLATED, zlib.MAX_WBITS,
+                                        mem_level, strategy)
+                out = comp.compress(raw) + comp.flush()
+            except Exception:
+                continue
+            if best is None or len(out) < len(best):
+                best = out
+    if best is not None and len(best) <= slot:
+        return best
+    return None
+
+
+def _recolor_compressed_resources(data, palette):
+    """Recolor zlib-compressed Qt resources (the .qss stylesheets).
+
+    The main QSS files (CommonStyle.qss etc., which style e.g. the Print
+    button) are embedded as compressed Qt resources:
+    [4-byte BE total length][4-byte BE raw length][zlib stream], where the
+    total length covers the raw-length field plus the stream. Each stream
+    is decompressed, recolored, recompressed into the same slot (padded
+    with zeros; QSS comments/whitespace are trimmed only if needed to fit)
+    and verified by decompressing it again. Streams that do not match this
+    exact structure (PNG image data, ...) are never touched.
+    Returns (data, replacements, spans) where spans are the byte ranges of
+    the compressed streams, so plain-text replacement can skip them.
+    """
+    data = bytearray(data)
+    replacements = 0
+    spans = []
+    i = 8
+    header_re = re.compile(rb"\x78[\x01\x5e\x9c\xda]")
+    while i < len(data) - 2:
+        match = header_re.search(data, i)
+        if not match:
+            break
+        i = match.start()
+        total, raw_size = struct.unpack(">II", bytes(data[i - 8:i]))
+        slot = total - 4
+        if slot <= 0 or i + slot > len(data) or raw_size <= 0 \
+                or raw_size > 1000000:
+            i += 1
+            continue
+        stream = bytes(data[i:i + slot])
+        try:
+            decomp = zlib.decompressobj()
+            raw = decomp.decompress(stream)
+        except Exception:
+            i += 1
+            continue
+        if len(raw) != raw_size or not decomp.eof:
+            i += 1
+            continue
+        spans.append((i, i + slot))
+        i += slot
+        mod, count = _recolor_bytes(raw, palette)
+        if not count:
+            continue
+        comp = _best_compress(mod, slot)
+        if comp is None:
+            # Trim QSS comments and blank lines to make room; the rules
+            # themselves are untouched.
+            trimmed = re.sub(rb"/\*.*?\*/", b"", mod, flags=re.S)
+            trimmed = re.sub(rb"[ \t]+\r?\n", b"\n", trimmed)
+            trimmed = re.sub(rb"\n\s*\n+", b"\n", trimmed)
+            comp = _best_compress(trimmed, slot)
+            if comp is not None:
+                mod = trimmed
+        if comp is None:
+            continue  # leave this stylesheet stock rather than corrupt it
+        # Verify round-trip before writing anything.
+        if zlib.decompress(comp) != mod:
+            continue
+        struct.pack_into(">I", data, i - slot - 4, len(mod))
+        data[i - slot:i - slot + len(comp)] = comp
+        for j in range(i - slot + len(comp), i):
+            data[j] = 0
+        replacements += count
+    return bytes(data), replacements, spans
+
+
+def _build_themed_binary(base_path, theme):
+    """Write GK_DIR/K3SysUi.kobra-gui-themed; return (path, replacements)."""
+    with open(base_path, "rb") as f:
+        data = f.read()
+    replacements = 0
+    if theme is not None:
+        palette, _primary = screen_palette(theme)
+        # Compressed QSS resources first, then plain-text colors everywhere
+        # else (inline stylesheets and SVG icons), skipping the compressed
+        # streams so their bytes are never mangled by text replacement.
+        data, qss_replacements, spans = _recolor_compressed_resources(
+            data, palette)
+        pattern = re.compile(rb"#([0-9a-fA-F]{6})\b")
+        plain = [0]
+
+        def repl(m):
+            for start, end in spans:
+                if start <= m.start() < end:
+                    return m.group(0)
+            themed = palette.get(m.group(1).decode().upper())
+            if themed:
+                plain[0] += 1
+                return themed.encode()
+            return m.group(0)
+        data = pattern.sub(repl, data)
+        replacements = plain[0] + qss_replacements
+        if replacements < 50:
+            raise RuntimeError(
+                "only %d palette colors found in K3SysUi, refusing to patch "
+                "an unknown UI binary" % replacements)
+    themed_path = os.path.join(GK_DIR, "K3SysUi.kobra-gui-themed")
+    tmp_path = themed_path + ".tmp"
+    with open(tmp_path, "wb") as f:
+        f.write(data)
+    os.chmod(tmp_path, 0o755)
+    os.rename(tmp_path, themed_path)
+    return themed_path, replacements
+
+
+
+def _restart_k3sysui(themed_path, stock_md5):
+    """Swap the themed binary in, restart K3SysUi, swap the stock file back.
+
+    Same dance as Rinkhals start.sh: the running process keeps the themed
+    inode after the stock file returns to its path, so the next boot still
+    sees a pristine stock binary.
+    """
+    stock_path = os.path.join(GK_DIR, "K3SysUi")
+    original_path = stock_path + ".original"
+    old_pids = _pids_by_cmdline(None, exact_arg="K3SysUi")
+    if not old_pids:
+        raise RuntimeError("K3SysUi is not running")
+    # Reuse the old process environment (QT_QPA_PLATFORM, LD_LIBRARY_PATH,
+    # tslib, ...) so the new UI talks to the framebuffer exactly like before.
+    env = dict(os.environ)
+    try:
+        with open("/proc/%d/environ" % old_pids[0], "rb") as f:
+            for item in f.read().split(b"\0"):
+                if b"=" in item:
+                    k, v = item.split(b"=", 1)
+                    env[k.decode("utf-8", "replace")] = \
+                        v.decode("utf-8", "replace")
+    except Exception:
+        pass
+    env["USE_MUTABLE_CONFIG"] = "1"
+    rinkhals_ui_was_running = bool(_pids_by_cmdline("rinkhals-ui.py"))
+
+    # Keep the stock binary as K3SysUi.original (hardlink: path never empty),
+    # then put the themed binary at the stock path.
+    try:
+        os.remove(original_path)
+    except Exception:
+        pass
+    try:
+        os.link(stock_path, original_path)
+    except Exception:
+        shutil.copyfile(stock_path, original_path)
+    os.rename(themed_path, stock_path)
+    try:
+        os.sync()
+    except Exception:
+        pass
+    new_pid = None
+    try:
+        for pid in old_pids:
+            try:
+                os.kill(pid, signal.SIGTERM)
+            except Exception:
+                pass
+        for _ in range(30):
+            if not _pids_by_cmdline(None, exact_arg="K3SysUi"):
+                break
+            time.sleep(0.1)
+        for pid in _pids_by_cmdline(None, exact_arg="K3SysUi"):
+            try:
+                os.kill(pid, signal.SIGKILL)
+            except Exception:
+                pass
+        log = open("/tmp/kobra-gui-K3SysUi.log", "ab")
+        proc = subprocess.Popen(["./K3SysUi"], cwd=GK_DIR, env=env,
+                                stdout=log, stderr=log,
+                                stdin=subprocess.DEVNULL,
+                             start_new_session=True)
+        new_pid = proc.pid
+        time.sleep(3)
+        if proc.poll() is not None:
+            raise RuntimeError("themed K3SysUi exited immediately (%s)"
+                               % proc.returncode)
+    finally:
+        # Whatever happened, the stock file goes back to its path. The
+        # running process (themed, or the one that failed) is unaffected.
+        try:
+            os.rename(original_path, stock_path)
+        except Exception:
+            pass
+        try:
+            os.sync()
+        except Exception:
+            pass
+    if _md5(stock_path) != stock_md5:
+        raise RuntimeError("stock K3SysUi was not restored correctly")
+    # Restarting K3SysUi makes the Rinkhals UI exit (it monitors K3SysUi);
+    # bring it back so Manage apps reappears with the new colors.
+    if rinkhals_ui_was_running and os.path.exists(RINKHALS_UI_SH):
+        time.sleep(1)
+        try:
+            # The Rinkhals UI needs QT_QPA_PLATFORM (screen size/rotation)
+            # from the K3SysUi environment; without it ScreenInfo.get()
+            # returns None and rinkhals-ui.py crashes on startup. Merge in
+            # our own RINKHALS_* variables for its log path etc.
+            ui_env = dict(env)
+            for key, value in os.environ.items():
+                if key.startswith("RINKHALS_") or key.startswith("KOBRA_"):
+                    ui_env.setdefault(key, value)
+            log = open("/tmp/kobra-gui-rinkhals-ui.log", "ab")
+            subprocess.Popen(["sh", RINKHALS_UI_SH], stdout=log, stderr=log,
+                             stdin=subprocess.DEVNULL, env=ui_env,
+                             start_new_session=True)
+        except Exception:
+            pass
+    return new_pid
+
+
+def _boot_id():
+    try:
+        with open("/proc/sys/kernel/random/boot_id") as f:
+            return f.read().strip()
+    except Exception:
+        return None
+
+
+def apply_screen_theme(theme, force=False):
+    """Apply a theme to the touchscreen, or restore stock when theme is None.
+
+    Returns a status dict. Safe to call repeatedly: unchanged themes are
+    skipped, and applying is deferred while the printer is not in standby.
+    """
+    if os.environ.get("KOBRA_GUI_SCREEN_THEME") == "0":
+        return {"ok": True, "skipped": "disabled by environment"}
+    stock_path = os.path.join(GK_DIR, "K3SysUi")
+    if not os.path.exists(stock_path):
+        return {"ok": True, "skipped": "no K3SysUi (not on a Kobra printer)"}
+    theme_id = theme["id"] if theme else "default"
+    signature = hashlib.md5(json.dumps(
+        {"id": theme_id,
+         "colors": theme["colors"] if theme else None,
+         "radius": theme.get("radius") if theme else None},
+        sort_keys=True).encode()).hexdigest()
+    state = load_json(SCREEN_STATE, {}) or {}
+    if not force and state.get("signature") == signature \
+            and state.get("applied"):
+        # The themed K3SysUi only lives in memory: after a reboot (or any
+        # K3SysUi restart) the stock UI is back even though the state file
+        # says "applied". Only skip when the very process we started is
+        # still running in the same boot.
+        boot_id = _boot_id()
+        if state.get("boot_id") == boot_id \
+                and state.get("k3sysui_pid") in _pids_by_cmdline(
+                    None, exact_arg="K3SysUi"):
+            return {"ok": True, "skipped": "already applied",
+                    "theme": theme_id}
+    if theme is None and not force \
+            and state.get("theme_id") in (None, "default"):
+        # Stock colors selected and nothing themed by us: don't restart the
+        # UI at every boot for default-theme users.
+        return {"ok": True, "skipped": "stock theme, nothing to restore"}
+    printer_state = _printer_state()
+    if printer_state != "standby":
+        return {"ok": False, "deferred": True, "theme": theme_id,
+                "error": "printer state is %r, waiting for standby"
+                         % printer_state}
+    if not _pids_by_cmdline(None, exact_arg="K3SysUi"):
+        return {"ok": False, "deferred": True, "theme": theme_id,
+                "error": "K3SysUi is not running yet"}
+    if not _screen_lock.acquire(False):
+        return {"ok": False, "deferred": True, "error": "apply in progress"}
+    try:
+        patch_path = stock_path + ".patch"
+        stock_md5 = _backup_screen_originals(stock_path, patch_path)
+        # Base: Rinkhals-patched binary if present (keeps the Rinkhals menu
+        # entry), otherwise the stock binary itself.
+        base_path = patch_path if os.path.exists(patch_path) \
+            and os.path.getsize(patch_path) == os.path.getsize(stock_path) \
+            else stock_path
+        _palette, primary = screen_palette(theme) if theme else (None, None)
+        _patch_lvgl_ui(theme, primary)
+        themed_path, replacements = _build_themed_binary(base_path, theme)
+        new_pid = _restart_k3sysui(themed_path, stock_md5)
+        save_json(SCREEN_STATE, {
+            "theme_id": theme_id, "signature": signature, "applied": True,
+            "stock_md5": stock_md5, "base": os.path.basename(base_path),
+            "replacements": replacements, "k3sysui_pid": new_pid,
+            "boot_id": _boot_id(),
+            "applied_at": int(time.time()), "version": VERSION,
+        })
+        _screen_last_error[0] = None
+        return {"ok": True, "theme": theme_id,
+                "replacements": replacements, "pid": new_pid}
+    except Exception as e:
+        _screen_last_error[0] = str(e)
+        # Best-effort rollback of the Rinkhals UI colors; K3SysUi itself is
+        # protected by the swap-back in _restart_k3sysui / stock backup.
+        try:
+            _patch_lvgl_ui(None, None)
+        except Exception:
+            pass
+        return {"ok": False, "theme": theme_id, "error": str(e)}
+    finally:
+        _screen_lock.release()
+
+
+def screen_theme_status():
+    state = load_json(SCREEN_STATE, {}) or {}
+    settings = load_settings()
+    return {
+        "ok": True, "version": VERSION,
+        "selected_theme": settings["theme"],
+        "screen_theme_setting": settings["screen_theme"],
+        "applied_theme": state.get("theme_id"),
+        "applied_at": state.get("applied_at"),
+        "replacements": state.get("replacements"),
+        "stock_md5": state.get("stock_md5"),
+        "last_error": _screen_last_error[0],
+        "printer_state": _printer_state(),
+    }
+
+
+def desired_screen_theme():
+    """Theme object for the touchscreen, or None for stock colors."""
+    settings = load_settings()
+    if settings["screen_theme"] == "off" or settings["theme"] == "default":
+        return None
+    return current_theme()
+
+
+def screen_loop():
+    """Keep the touchscreen in sync with the Manage apps theme choice.
+
+    Runs at startup (re-applying after a reboot, which always boots the
+    stock UI) and then polls, so changing the theme on the printer screen
+    recolors the whole touchscreen within seconds. Deferred applies (print
+    in progress) are retried until the printer is back in standby.
+    """
+    while True:
+        try:
+            result = apply_screen_theme(desired_screen_theme())
+            if result.get("ok"):
+                publish_report(current_theme())
+        except Exception:
+            pass
+        time.sleep(10)
+
+
 class Handler(BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -450,6 +1194,8 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(get_themes_index())
         elif path == "/theme":
             self.send_json(current_theme())
+        elif path == "/screen-theme":
+            self.send_json(screen_theme_status())
         else:
             self.send_json({"ok": False, "error": "not found"}, 404)
 
@@ -492,4 +1238,30 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    if "--restore-screen" in sys.argv:
+        # Used by app.sh stop and for manual recovery over SSH:
+        #   python kobra_gui.py --restore-screen
+        print(json.dumps(apply_screen_theme(None, force=True)))
+        sys.exit(0)
+    if "--apply-screen" in sys.argv:
+        print(json.dumps(apply_screen_theme(desired_screen_theme(),
+                                            force=True)))
+        sys.exit(0)
+    # Publish the Manage apps status right away (cached/default theme, no
+    # network wait), then keep it fresh in the background: the status used
+    # to stay "-" until the first HTTP request hit the dashboard.
+    try:
+        cached = load_json(THEME_CACHE, None) or {}
+        publish_report(sanitize_theme(cached.get("theme"))
+                       if cached.get("theme") else dict(DEFAULT_THEME))
+    except Exception:
+        pass
+    t = threading.Thread(target=report_loop)
+    t.daemon = True
+    t.start()
+    # Touchscreen theme: apply at startup (a reboot boots the stock UI) and
+    # follow Manage apps theme changes. Deferred while printing.
+    t2 = threading.Thread(target=screen_loop)
+    t2.daemon = True
+    t2.start()
     HTTPServer(("0.0.0.0", PORT), Handler).serve_forever()
