@@ -1,7 +1,9 @@
 # Kobra GUI
 
-**Version 1.2.0 — deep themes: gradient backgrounds, button shape and
-borders on the whole printer touchscreen**, not just a color swap.
+**Version 1.3.0 — realistic Geometry Dash game-menu theme** on top of the
+deep touchscreen themes: deep blue grid background, big square buttons
+with thick white borders and a black outline, neon glow, and a bigger,
+more spread-out button layout.
 
 A themed GUI for Anycubic Kobra printers running
 [Rinkhals](https://github.com/rinkhals-community/Rinkhals), with themes
@@ -12,7 +14,7 @@ on the Anycubic home screen, menus, settings and print screen, plus the
 Rinkhals screens (Manage apps, App Store, Updates) — and the web
 dashboard to match. Or publish your own design.
 
-- **Touchscreen theme (1.1.0, deep styling since 1.2.0):** the stock Anycubic UI (`K3SysUi`,
+- **Touchscreen theme (1.1.0, deep styling since 1.2.0, game-menu layout since 1.3.0):** the stock Anycubic UI (`K3SysUi`,
   a closed Qt binary) keeps its stylesheet palette as plain-text hex colors
   inside the binary, and the Rinkhals touch UI keeps its colors in
   `lvgl_rinkhals.py`. Kobra GUI recolors both from the chosen theme. The
@@ -84,7 +86,7 @@ cached on the printer, so it survives reboots and works offline.
 
 | Theme | Look |
 |---|---|
-| Geometry Dash | Neon blue-green gradient, square buttons, glowing borders, grid dashboard |
+| Geometry Dash | Realistic game-menu look: deep blue grid, big square green button, thick white borders with black outline, neon glow, larger button layout |
 | Fortnite | Purple-to-blue gradient, very rounded buttons, yellow accents |
 | Skibidi | Pink-to-cyan gradient buttons, huge rounding, thick pink borders, bigger fonts, dotted dashboard |
 | Minecraft | Flat green/brown, square buttons, thick brown borders, checkerboard dashboard |
@@ -119,14 +121,22 @@ A theme is one JSON file:
   "background_image": null,
   "screen": {
     "background": "gradient",
-    "background_to": "#003d33",
-    "primary_to": "#00a2ff",
+    "background_to": "#000814",
+    "primary_to": "#00e676",
     "button_radius": 2,
-    "border_width": 2,
-    "border_color": "#00ffcc",
-    "font_scale": 1.0,
+    "border_width": 5,
+    "border_color": "#ffffff",
+    "font_scale": 1.1,
     "pattern": "grid",
-    "shadow": true
+    "shadow": true,
+    "layout": "gd-menu",
+    "glow_strength": 3,
+    "button_height": 84,
+    "button_padding": 16,
+    "button_spacing": 14,
+    "bar_color": "#000d2e",
+    "grid_color": "#2e9bff",
+    "primary_border_color": "#ffffff"
   }
 }
 ```
@@ -156,6 +166,23 @@ A theme is one JSON file:
   - `pattern` — dashboard background pattern and Rinkhals gradient
     direction: `none`, `grid`, `dots`, `stripes` or `checker`.
   - `shadow` — button shadow/glow on the Rinkhals screens and dashboard.
+  - `layout` — `"classic"` (default) or `"gd-menu"` (new in 1.3.0): a
+    game-main-menu layout with big square buttons, thick borders and
+    more spacing. On the Rinkhals screens this truly moves things
+    (shared size helpers drive the flex layouts: spacing, title-bar and
+    large-button height, button/icon geometry). On the Anycubic screens
+    the button positions are set by the closed firmware binary and
+    cannot be rearranged, so there the layout grows button sizes,
+    padding and margins in the stylesheet and gives every button the
+    thick themed border instead.
+  - `glow_strength` — 0-3, neon glow/shadow strength.
+  - `button_height` — Rinkhals button height in px (0 = stock).
+  - `button_padding` / `button_spacing` — button padding and layout
+    spacing in px.
+  - `bar_color` — bottom-bar color in the `gd-menu` layout.
+  - `grid_color` — dashboard grid pattern color.
+  - `primary_border_color` — border color for primary/menu buttons.
+  - `border_width` now accepts 0-6 px.
 
 ### Publish it on GitHub Pages
 

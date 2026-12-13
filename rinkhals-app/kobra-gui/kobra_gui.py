@@ -1,9 +1,12 @@
 #!/usr/bin/env python
-# Kobra GUI 1.2.0 - themed printer dashboard (port 7137) + touchscreen theme
+# Kobra GUI 1.3.0 - themed printer dashboard (port 7137) + touchscreen theme
 # Themes are JSON files fetched from GitHub Pages (or any URL) and cached
 # locally, so the GUI keeps working without internet. Since 1.1.0 the chosen
 # theme is also applied to the whole printer touchscreen, and since 1.2.0 it
-# restyles it deeply (gradient backgrounds, button shape/borders, font size),
+# restyles it deeply (gradient backgrounds, button shape/borders, font size).
+# Since 1.3.0 a theme can also ask for a game-menu layout (gd-menu): big
+# square buttons with thick white borders and a black outline, larger
+# spacing/padding and a stronger neon glow,
 # not just the color palette: the stock Anycubic
 # UI (K3SysUi, a closed Qt binary whose QSS palette is plain text inside the
 # binary) and the Rinkhals touch UI (Python/LVGL, colors in lvgl_rinkhals.py).
@@ -42,7 +45,7 @@ RINKHALS_UI_SH = os.environ.get(
     "/useremain/rinkhals/.current/opt/rinkhals/ui/rinkhals-ui.sh")
 SCREEN_BACKUP_DIR = os.path.join(APP_ROOT, "screen_backup")
 SCREEN_STATE = os.path.join(APP_ROOT, "screen_theme.json")
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 THEME_IDS = ["geometry-dash", "fortnite", "skibidi", "minecraft", "roblox",
              "neon-night", "clean-light", "custom", "default"]
 _last_fetch = {"url": None, "time": 0}
@@ -51,21 +54,25 @@ _last_fetch = {"url": None, "time": 0}
 DEFAULT_THEME = {
     "id": "geometry-dash",
     "name": "Geometry Dash",
-    "description": "Neon blue-green on dark, glowing edges, square buttons",
+    "description": "Realistic game-menu look: deep blue grid, big square "
+                   "green button, thick white borders, neon glow",
     "colors": {
-        "background": "#050a1f", "surface": "#0b1e4b", "accent": "#00ffcc",
-        "accent2": "#00a2ff", "text": "#eafff8", "muted": "#7fb8d8",
+        "background": "#001a4d", "surface": "#00307a", "accent": "#00c853",
+        "accent2": "#00e5ff", "text": "#ffffff", "muted": "#9fd8ff",
     },
     "font": "Orbitron",
-    "radius": 4,
+    "radius": 2,
     "glow": True,
-    "gradient": "linear-gradient(160deg,#050a1f,#0a2a6b 60%,#003d33)",
+    "gradient": "linear-gradient(180deg,#003a8c,#001a4d 55%,#000814)",
     "background_image": None,
     "screen": {
-        "background": "gradient", "background_to": "#003d33",
-        "primary_to": "#00a2ff", "button_radius": 2, "border_width": 2,
-        "border_color": "#00ffcc", "font_scale": 1.0, "pattern": "grid",
-        "shadow": True,
+        "background": "gradient", "background_to": "#000814",
+        "primary_to": "#00e676", "button_radius": 2, "border_width": 5,
+        "border_color": "#ffffff", "font_scale": 1.1, "pattern": "grid",
+        "shadow": True, "layout": "gd-menu", "glow_strength": 3,
+        "button_height": 84, "button_padding": 16, "button_spacing": 14,
+        "bar_color": "#000d2e", "grid_color": "#2e9bff",
+        "primary_border_color": "#ffffff",
     },
 }
 
@@ -286,7 +293,9 @@ def sanitize_theme(t):
 
 
 def sanitize_screen(scr, theme):
-    """Deep touchscreen style (1.2.0); every field optional.
+    """Deep touchscreen style (1.2.0, game-menu layout since 1.3.0).
+
+    Every field optional.
 
     Old themes without a "screen" object keep working: defaults are derived
     from the theme colors/radius/glow, so they still get gradient
@@ -303,12 +312,23 @@ def sanitize_screen(scr, theme):
         "font_scale": 1.0,
         "pattern": "none",
         "shadow": bool(theme.get("glow")),
+        # 1.3.0 game-menu layout fields; defaults keep the classic look
+        # for every old/custom theme that does not ask for them.
+        "layout": "classic",
+        "glow_strength": 2 if theme.get("glow") else 0,
+        "button_height": 0,      # 0 = stock height
+        "button_padding": 10,
+        "button_spacing": 10,
+        "bar_color": _mix(c["background"], "#000000", 0.45),
+        "grid_color": c["accent"],
+        "primary_border_color": c["accent"],
     }
     if not isinstance(scr, dict):
         return out
     if scr.get("background") in ("gradient", "flat"):
         out["background"] = scr["background"]
-    for key in ("background_to", "primary_to", "border_color"):
+    for key in ("background_to", "primary_to", "border_color",
+                "bar_color", "grid_color", "primary_border_color"):
         v = scr.get(key)
         if isinstance(v, str) and COLOR_RE.match(v.strip()):
             out[key] = v.strip()
@@ -317,7 +337,7 @@ def sanitize_screen(scr, theme):
     except Exception:
         pass
     try:
-        out["border_width"] = max(0, min(4, int(scr["border_width"])))
+        out["border_width"] = max(0, min(6, int(scr["border_width"])))
     except Exception:
         pass
     try:
@@ -328,6 +348,14 @@ def sanitize_screen(scr, theme):
         out["pattern"] = scr["pattern"]
     if "shadow" in scr:
         out["shadow"] = bool(scr["shadow"])
+    if scr.get("layout") in ("classic", "gd-menu"):
+        out["layout"] = scr["layout"]
+    for key, lo, hi in (("glow_strength", 0, 3), ("button_height", 0, 120),
+                        ("button_padding", 0, 24), ("button_spacing", 0, 24)):
+        try:
+            out[key] = max(lo, min(hi, int(scr[key])))
+        except Exception:
+            pass
     return out
 
 
@@ -450,8 +478,11 @@ def theme_css(theme):
         font_link = ('<link rel="stylesheet" href="https://fonts.googleapis.com'
                      '/css2?family=' + font.replace(" ", "+")
                      + ':wght@400;700&display=swap">')
-    glow = ("box-shadow:0 0 14px " + c["accent"] + "66, inset 0 0 8px "
-            + c["accent"] + "33;") if theme["glow"] else ""
+    scr0 = theme.get("screen") or {}
+    glow_px = 8 + 8 * int(scr0.get("glow_strength", 1))
+    glow = ("box-shadow:0 0 %dpx " % glow_px + c["accent"]
+            + "66, inset 0 0 8px " + c["accent"] + "33;"
+            ) if theme["glow"] else ""
     scr = theme.get("screen") or sanitize_screen(None, theme)
     primary = c["accent"] if _contrast_white(c["accent"]) >= 1.8 else c["accent2"]
     primary_to = scr["primary_to"]
@@ -459,10 +490,14 @@ def theme_css(theme):
         primary_to = c["accent"]
     btn_bg = ("linear-gradient(135deg,%s,%s)" % (primary, primary_to)
               if scr["background"] == "gradient" else primary)
+    gd = scr.get("layout") == "gd-menu"
+    grid_alpha = "55" if gd else "22"
+    grid_size = 36 if gd else 28
     patterns = {
-        "grid": ("repeating-linear-gradient(0deg,%s22 0 1px,transparent 1px 28px),"
-                 "repeating-linear-gradient(90deg,%s22 0 1px,transparent 1px 28px),"
-                 % (c["accent"], c["accent"])),
+        "grid": ("repeating-linear-gradient(0deg,%s%s 0 1px,transparent 1px %dpx),"
+                 "repeating-linear-gradient(90deg,%s%s 0 1px,transparent 1px %dpx),"
+                 % (scr["grid_color"], grid_alpha, grid_size,
+                    scr["grid_color"], grid_alpha, grid_size)),
         "dots": ("radial-gradient(circle,%s55 2px,transparent 3px) 0 0/26px 26px,"
                  % c["accent"]),
         "stripes": ("repeating-linear-gradient(45deg,%s18 0 14px,transparent 14px 28px),"
@@ -509,6 +544,25 @@ a{color:var(--accent)}
        "radius": theme["radius"], "font": font, "bgcss": bg, "glow": glow,
        "bw": scr["border_width"], "bcol": scr["border_color"],
        "brad": scr["button_radius"], "btnbg": btn_bg}
+    if gd:
+        # Game-menu dashboard: centered shouty title, square buttons with
+        # a thick white border, a black outline around it and a strong
+        # neon glow - the same look the touchscreen theme aims for.
+        css += """
+h1{text-align:center;text-transform:uppercase;letter-spacing:3px;color:#fff;
+text-shadow:0 0 6px %(a2)s,0 0 18px %(a2)s,3px 3px 0 #000}
+body{text-align:center}
+.card{border-color:%(pb)s;box-shadow:0 0 0 3px #000,0 0 %(glow)dpx %(a2)s66;
+background:linear-gradient(180deg,%(surface)s,%(bg)s)}
+button,.btn{border-color:%(pb)s;padding:%(pad)dpx %(pad2)dpx;min-height:%(bh)dpx;
+text-transform:uppercase;letter-spacing:1px;
+box-shadow:0 0 0 3px #000,0 0 %(glow)dpx %(accent)s88}
+.big{color:#fff;text-shadow:0 0 12px %(accent)s,2px 2px 0 #000}
+""" % {"a2": c["accent2"], "pb": scr["primary_border_color"],
+       "surface": c["surface"], "bg": c["background"],
+       "glow": glow_px, "accent": c["accent"],
+       "pad": scr["button_padding"], "pad2": scr["button_padding"] + 6,
+       "bh": scr["button_height"] or 64}
     return font_link, css
 
 
@@ -717,11 +771,13 @@ def screen_palette(theme):
     # Primary button (#438DFF, white label): use the theme accent unless
     # white text on it would be unreadable (neon green/yellow), then accent2.
     primary = accent if _contrast_white(accent) >= 1.8 else accent2
+    scr = theme.get("screen") or {}
+    bar = scr.get("bar_color") if scr.get("layout") == "gd-menu" else None
     return {
         "000000": _mix(bg, "#000000", 0.45),      # home background
         "1E1E1E": bg,                             # page background
         "1F1F1F": bg,
-        "292929": _mix(bg, surface, 0.55),        # bottom bar / cards
+        "292929": bar or _mix(bg, surface, 0.55),  # bottom bar / cards
         "333333": _mix(bg, surface, 0.7),
         "353535": _mix(bg, surface, 0.8),
         "424242": _mix(surface, bg, 0.2),         # panels
@@ -875,6 +931,7 @@ def _patch_lvgl_ui(theme, primary):
 
     radius = scr["button_radius"]
     border_w = scr["border_width"]
+    gd = scr.get("layout") == "gd-menu"
     border_c = _lv_color(scr["border_color"])
     surface_c = _lv_color(c["surface"])
     primary_c = _lv_color(primary)
@@ -887,6 +944,20 @@ def _patch_lvgl_ui(theme, primary):
                                      count=count, flags=re.M)
         return n
     nonlocal_src = [src]
+
+    if gd:
+        # Game-menu layout (1.3.0): the Rinkhals screens are flex layouts
+        # driven by these shared size helpers, so changing them truly
+        # moves things around - wider spacing, a taller title bar and a
+        # much bigger "large button" (the big centered menu button),
+        # like a game main menu. Button/icon geometry is patched below.
+        sub(r"def get_global_margin\(\): return lv\.dpx\(\d+\)",
+            "def get_global_margin(): return lv.dpx(%d)"
+            % scr["button_spacing"])
+        sub(r"def get_title_bar_height\(\): return lv\.dpx\(\d+\)",
+            "def get_title_bar_height(): return lv.dpx(72)")
+        sub(r"def get_large_button_height\(\): return lv\.dpx\(\d+\)",
+            "def get_large_button_height(): return lv.dpx(152)")
 
     # Screen gradient: stops + direction per pattern.
     sub(r"colors = \[\n.*?\n    \]",
@@ -954,11 +1025,56 @@ def _patch_lvgl_ui(theme, primary):
     src, _ = line_sub("def get_style_button():",
                       r"set_shadow_width\(0\)",
                       "set_shadow_width(%d)\n    style_button."
-                      "set_shadow_color(%s)"
-                      % (14 if scr["shadow"] else 0, border_c))
+                      "set_shadow_color(%s)%s"
+                      % ((8 * scr["glow_strength"]) if scr["shadow"] else 0,
+                         border_c,
+                         "\n    style_button.set_outline_width(3)"
+                         "\n    style_button.set_outline_color("
+                         "lv.color_black())"
+                         "\n    style_button.set_outline_opa(lv.OPA.COVER)"
+                         if gd else ""))
     src, _ = line_sub("def get_style_button():",
                       r"set_radius\(lv\.dpx\(\d+\)\)",
                       "set_radius(lv.dpx(%d))" % radius)
+    if gd:
+        # Big square menu buttons with a black outline around the white
+        # border, and square icon buttons at the sides.
+        height = scr["button_height"] or 84
+        src, _ = line_sub("def get_style_button():",
+                          r"set_height\(lv\.dpx\(\d+\)\)",
+                          "set_height(lv.dpx(%d))" % height)
+        src, _ = line_sub("def get_style_button():",
+                          r"set_min_width\(lv\.dpx\(\d+\)\)",
+                          "set_min_width(lv.dpx(%d))" % height)
+        src, _ = line_sub("def get_style_button():",
+                          r"set_pad_hor\(lv\.dpx\(\d+\)\)",
+                          "set_pad_hor(lv.dpx(%d))" % scr["button_padding"])
+        src, _ = line_sub("def get_style_button_icon():",
+                          r"set_bg_opa\(lv\.OPA\.TRANSP\)",
+                          "set_bg_opa(lv.OPA.COVER)\n    "
+                          "style_button_icon.set_bg_color(%s)\n    "
+                          "style_button_icon.set_border_color(%s)\n    "
+                          "style_button_icon.set_border_side("
+                          "lv.BORDER_SIDE.FULL)\n    "
+                          "style_button_icon.set_outline_width(3)\n    "
+                          "style_button_icon.set_outline_color("
+                          "lv.color_black())\n    "
+                          "style_button_icon.set_outline_opa(lv.OPA.COVER)"
+                          % (surface_c, border_c))
+        src, _ = line_sub("def get_style_button_icon():",
+                          r"set_border_width\(0\)",
+                          "set_border_width(%d)" % border_w)
+        src, _ = line_sub("def get_style_button_icon():",
+                          r"set_shadow_width\(0\)",
+                          "set_shadow_width(%d)\n    "
+                          "style_button_icon.set_shadow_color(%s)"
+                          % (8 * scr["glow_strength"], border_c))
+        src, _ = line_sub("def get_style_button_icon():",
+                          r"set_size\(lv\.dpx\(\d+\), lv\.dpx\(\d+\)\)",
+                          "set_size(lv.dpx(76), lv.dpx(76))")
+        src, _ = line_sub("def get_style_checkbox():",
+                          r"set_size\(lv\.dpx\(\d+\), lv\.dpx\(\d+\)\)",
+                          "set_size(lv.dpx(64), lv.dpx(64))")
     src, _ = line_sub("def get_style_button_pressed():",
                       r"set_bg_color\(.*\)",
                       "set_bg_color(%s)" % primary_c)
@@ -1072,7 +1188,9 @@ def _deepen_qss(raw, theme, palette, primary, level):
             targets += [
                 # bottom bar / cards
                 (rb"background-color\s*:\s*#292929\b",
-                 _qss_gradient(_mix(c["background"], c["surface"], 0.55),
+                 _qss_gradient(scr["bar_color"]
+                               if scr.get("layout") == "gd-menu"
+                               else _mix(c["background"], c["surface"], 0.55),
                                scr["background_to"])),
                 # panels / list rows / secondary buttons
                 (rb"background-color\s*:\s*#(?:424242|4B4B4B)\b",
@@ -1120,6 +1238,56 @@ def _deepen_qss(raw, theme, palette, primary, level):
             rb"#(?:333333|424242|4B4B4B|6F6F6F|808080)\b",
             rb"\g<1>" + scr["border_color"].encode(), mod, flags=re.I)
         deep[0] += n
+        if scr.get("layout") == "gd-menu":
+            # Game-menu geometry (1.3.0). QSS cannot move widgets whose
+            # position the C++ code sets with setGeometry(), and there is
+            # no layout file to edit, so the buttons cannot truly change
+            # places on the Anycubic screens. What QSS *can* do is make
+            # them bigger and chunkier like a game menu: grow min sizes
+            # and padding (layout-managed widgets follow their size
+            # hints), widen margins, and - via the appended generic
+            # rules below - give every button the thick white border
+            # even where the stock stylesheet declares no border at all.
+            # Specific object-name rules in the stock QSS still win over
+            # the generic ones, so stock sizes/colors stay in charge
+            # wherever the firmware set them explicitly.
+            def min_size_repl(m):
+                deep[0] += 1
+                value = int(m.group(2))
+                factor = 1.35 if b"height" in m.group(1) else 1.15
+                cap = 110 if b"height" in m.group(1) else 240
+                return m.group(1) + str(min(cap, int(round(
+                    value * factor)))).encode() + b"px"
+            mod = re.sub(rb"(min-(?:height|width)\s*:\s*)(\d+)px",
+                         min_size_repl, mod, flags=re.I)
+
+            def box_repl(m):
+                deep[0] += 1
+                prop = m.group(1).lower()
+                add = scr["button_padding"] // 2 if b"padding" in prop else 2
+                values = [min(28, int(v) + add)
+                          for v in re.findall(rb"\d+", m.group(2))]
+                return m.group(1) + b" ".join(
+                    str(v).encode() + b"px" for v in values)
+            mod = re.sub(rb"((?:padding|margin)(?:-(?:top|bottom|left|right))?"
+                         rb"\s*:\s*)((?:\d+px\s*){1,4})",
+                         box_repl, mod, flags=re.I)
+            if level >= 2:
+                # Thick white button borders + square corners + bold
+                # labels, game-menu style. Appended last so they win over
+                # equally specific stock rules.
+                mod += (
+                    b"\nQPushButton,QToolButton{border:%dpx solid %s;"
+                    b"border-radius:%dpx;padding:%dpx %dpx;"
+                    b"font-weight:bold;}"
+                    b"QPushButton:pressed,QToolButton:pressed{"
+                    b"border-color:%s;}"
+                    % (scr["border_width"],
+                       scr["primary_border_color"].encode(),
+                       scr["button_radius"], scr["button_padding"],
+                       scr["button_padding"] + 6,
+                       c["accent2"].encode()))
+                deep[0] += 2
         if scr["font_scale"] != 1.0:
             def font_repl(m):
                 deep[0] += 1
