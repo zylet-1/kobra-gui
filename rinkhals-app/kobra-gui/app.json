@@ -1,7 +1,7 @@
 {
     "$version": "1",
     "depends": [],
-    "description": "Themed printer GUI with themes from GitHub Pages. The theme recolors the whole touchscreen (home, menus, settings, Rinkhals screens) and the web dashboard on port 7137. Pick default to restore stock colors",
+    "description": "Themed printer GUI with themes from GitHub Pages. The theme restyles the whole touchscreen (gradient backgrounds, button shape/borders, home, menus, settings, Rinkhals screens) and the web dashboard on port 7137. Pick default to restore the stock look",
     "name": "Kobra GUI",
     "properties": {
         "custom_theme_url": {
@@ -49,5 +49,5 @@
         "cpu": 0,
         "memory": 0
     },
-    "version": "1.1.0"
+    "version": "1.2.0"
 }

@@ -1,17 +1,18 @@
 # Kobra GUI
 
-**Version 1.1.0 — big fix: themes now apply to the whole printer
-touchscreen**, not just the web page.
+**Version 1.2.0 — deep themes: gradient backgrounds, button shape and
+borders on the whole printer touchscreen**, not just a color swap.
 
 A themed GUI for Anycubic Kobra printers running
 [Rinkhals](https://github.com/rinkhals-community/Rinkhals), with themes
 downloaded from GitHub Pages. Pick a theme in the app settings and the
-**entire touchscreen** changes color: the Anycubic home screen, menus,
-settings and print screen, plus the Rinkhals screens (Manage apps, App
-Store, Updates) — and the web dashboard to match. Or publish your own
-design.
+**entire touchscreen** changes look: gradient page/button/bar
+backgrounds, button corner radius, border width and color, font size —
+on the Anycubic home screen, menus, settings and print screen, plus the
+Rinkhals screens (Manage apps, App Store, Updates) — and the web
+dashboard to match. Or publish your own design.
 
-- **Touchscreen theme (new in 1.1.0):** the stock Anycubic UI (`K3SysUi`,
+- **Touchscreen theme (1.1.0, deep styling since 1.2.0):** the stock Anycubic UI (`K3SysUi`,
   a closed Qt binary) keeps its stylesheet palette as plain-text hex colors
   inside the binary, and the Rinkhals touch UI keeps its colors in
   `lvgl_rinkhals.py`. Kobra GUI recolors both from the chosen theme. The
@@ -53,7 +54,7 @@ design.
 icon next to **Kobra GUI** and pick a theme from the **Theme** list
 (Geometry Dash, Fortnite, Skibidi, Minecraft, Roblox, Neon Night, Clean
 Light, Custom, or Default). Within a few seconds the whole touchscreen
-restarts in the new colors and returns to Manage apps. For your own design
+restarts in the new look and returns to Manage apps. For your own design
 choose **custom** and paste its URL into **Custom theme URL**. The themes
 list address can be changed under the advanced **Themes list URL** setting.
 
@@ -83,13 +84,13 @@ cached on the printer, so it survives reboots and works offline.
 
 | Theme | Look |
 |---|---|
-| Geometry Dash | Neon blue-green on dark, glowing edges, square buttons |
-| Fortnite | Purple-blue gradient, bright accents, rounded cards |
-| Skibidi | Crazy bright colors, huge rounding, strong contrast |
-| Minecraft | Green and brown, pixel vibe, sharp edges |
-| Roblox | Red and gray, clean, chunky buttons |
-| Neon Night | Black with pink and cyan neon |
-| Clean Light | Bright and minimal |
+| Geometry Dash | Neon blue-green gradient, square buttons, glowing borders, grid dashboard |
+| Fortnite | Purple-to-blue gradient, very rounded buttons, yellow accents |
+| Skibidi | Pink-to-cyan gradient buttons, huge rounding, thick pink borders, bigger fonts, dotted dashboard |
+| Minecraft | Flat green/brown, square buttons, thick brown borders, checkerboard dashboard |
+| Roblox | Flat red/gray, chunky buttons with thick gray borders |
+| Neon Night | Black-to-purple gradient, pink/cyan neon borders, striped dashboard |
+| Clean Light | Flat bright background, soft rounding, thin borders |
 
 Preview them all on the
 [themes page](https://zylet-1.github.io/kobra-gui/).
@@ -115,7 +116,18 @@ A theme is one JSON file:
   "radius": 12,
   "glow": true,
   "gradient": "linear-gradient(160deg,#050a1f,#0a2a6b)",
-  "background_image": null
+  "background_image": null,
+  "screen": {
+    "background": "gradient",
+    "background_to": "#003d33",
+    "primary_to": "#00a2ff",
+    "button_radius": 2,
+    "border_width": 2,
+    "border_color": "#00ffcc",
+    "font_scale": 1.0,
+    "pattern": "grid",
+    "shadow": true
+  }
 }
 ```
 
@@ -131,6 +143,19 @@ A theme is one JSON file:
 - `glow` — neon glow around cards and headings.
 - `gradient` — optional CSS gradient for the page background.
 - `background_image` — optional image URL for the page background.
+- `screen` — optional deep touchscreen style (new in 1.2.0); every field
+  is optional and old themes without it keep working with defaults derived
+  from `colors`/`radius`/`glow`:
+  - `background` — `"gradient"` (page/bar/panel backgrounds become
+    gradients) or `"flat"`.
+  - `background_to` — gradient end color for page backgrounds.
+  - `primary_to` — gradient end color for the primary (Print) button.
+  - `button_radius` — button corner radius on the touchscreen (0-28).
+  - `border_width` / `border_color` — button and panel borders (0-4 px).
+  - `font_scale` — touchscreen font size multiplier (0.9-1.15).
+  - `pattern` — dashboard background pattern and Rinkhals gradient
+    direction: `none`, `grid`, `dots`, `stripes` or `checker`.
+  - `shadow` — button shadow/glow on the Rinkhals screens and dashboard.
 
 ### Publish it on GitHub Pages
 

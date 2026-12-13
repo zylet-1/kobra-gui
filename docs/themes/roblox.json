@@ -1,7 +1,7 @@
 {
   "id": "roblox",
   "name": "Roblox",
-  "description": "Red and gray, clean, chunky buttons",
+  "description": "Flat red and gray, chunky buttons",
   "colors": {
     "background": "#191b1e",
     "surface": "#2b2e33",
@@ -14,5 +14,16 @@
   "radius": 10,
   "glow": false,
   "gradient": null,
-  "background_image": null
+  "background_image": null,
+  "screen": {
+    "background": "flat",
+    "background_to": "#2b2e33",
+    "primary_to": "#b81f1f",
+    "button_radius": 8,
+    "border_width": 3,
+    "border_color": "#565a60",
+    "font_scale": 1.05,
+    "pattern": "none",
+    "shadow": true
+  }
 }

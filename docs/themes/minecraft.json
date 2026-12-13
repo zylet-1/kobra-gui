@@ -1,7 +1,7 @@
 {
   "id": "minecraft",
   "name": "Minecraft",
-  "description": "Green and brown, pixel vibe, sharp edges",
+  "description": "Green and brown, checker pattern, sharp square edges",
   "colors": {
     "background": "#1a2410",
     "surface": "#2e3d1e",
@@ -14,5 +14,16 @@
   "radius": 0,
   "glow": false,
   "gradient": "linear-gradient(180deg,#87ceeb 0%,#3d6b1e 45%,#241708 100%)",
-  "background_image": null
+  "background_image": null,
+  "screen": {
+    "background": "flat",
+    "background_to": "#241708",
+    "primary_to": "#3d6b1e",
+    "button_radius": 0,
+    "border_width": 3,
+    "border_color": "#8a5a2b",
+    "font_scale": 0.95,
+    "pattern": "checker",
+    "shadow": false
+  }
 }

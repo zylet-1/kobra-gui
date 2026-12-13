@@ -1,8 +1,10 @@
 #!/usr/bin/env python
-# Kobra GUI 1.1.0 - themed printer dashboard (port 7137) + touchscreen theme
+# Kobra GUI 1.2.0 - themed printer dashboard (port 7137) + touchscreen theme
 # Themes are JSON files fetched from GitHub Pages (or any URL) and cached
 # locally, so the GUI keeps working without internet. Since 1.1.0 the chosen
-# theme is also applied to the whole printer touchscreen: the stock Anycubic
+# theme is also applied to the whole printer touchscreen, and since 1.2.0 it
+# restyles it deeply (gradient backgrounds, button shape/borders, font size),
+# not just the color palette: the stock Anycubic
 # UI (K3SysUi, a closed Qt binary whose QSS palette is plain text inside the
 # binary) and the Rinkhals touch UI (Python/LVGL, colors in lvgl_rinkhals.py).
 # See apply_screen_theme() below for how that is done safely and reversibly.
@@ -29,7 +31,8 @@ CONFIG_FILE = os.environ.get("KOBRA_GUI_CONFIG", APP_ROOT + ".config")
 THEME_CACHE = os.path.join(APP_ROOT, "theme_cache.json")
 THEMES_CACHE = os.path.join(APP_ROOT, "themes_cache.json")
 DEFAULT_INDEX = "https://zylet-1.github.io/kobra-gui/themes.json"
-# Touchscreen theming (1.1.0). Paths can be overridden for local tests.
+# Touchscreen theming (1.1.0, deep styling since 1.2.0). Paths can be
+# overridden for local tests.
 GK_DIR = os.environ.get("KOBRA_GUI_GK_DIR", "/userdata/app/gk")
 LVGL_UI_FILE = os.environ.get(
     "KOBRA_GUI_LVGL_UI",
@@ -39,7 +42,7 @@ RINKHALS_UI_SH = os.environ.get(
     "/useremain/rinkhals/.current/opt/rinkhals/ui/rinkhals-ui.sh")
 SCREEN_BACKUP_DIR = os.path.join(APP_ROOT, "screen_backup")
 SCREEN_STATE = os.path.join(APP_ROOT, "screen_theme.json")
-VERSION = "1.1.0"
+VERSION = "1.2.0"
 THEME_IDS = ["geometry-dash", "fortnite", "skibidi", "minecraft", "roblox",
              "neon-night", "clean-light", "custom", "default"]
 _last_fetch = {"url": None, "time": 0}
@@ -58,6 +61,12 @@ DEFAULT_THEME = {
     "glow": True,
     "gradient": "linear-gradient(160deg,#050a1f,#0a2a6b 60%,#003d33)",
     "background_image": None,
+    "screen": {
+        "background": "gradient", "background_to": "#003d33",
+        "primary_to": "#00a2ff", "button_radius": 2, "border_width": 2,
+        "border_color": "#00ffcc", "font_scale": 1.0, "pattern": "grid",
+        "shadow": True,
+    },
 }
 
 # Stock Anycubic look, used for the "default" theme: picking it restores the
@@ -75,6 +84,12 @@ STOCK_THEME = {
     "glow": False,
     "gradient": None,
     "background_image": None,
+    "screen": {
+        "background": "flat", "background_to": "#1e1e1e",
+        "primary_to": "#438dff", "button_radius": 8, "border_width": 1,
+        "border_color": "#4b4b4b", "font_scale": 1.0, "pattern": "none",
+        "shadow": False,
+    },
 }
 
 APPS = [
@@ -266,6 +281,53 @@ def sanitize_theme(t):
                                       and img.startswith(("http://", "https://"))
                                       and '"' not in img and "'" not in img
                                       and "(" not in img) else None
+    out["screen"] = sanitize_screen(t.get("screen"), out)
+    return out
+
+
+def sanitize_screen(scr, theme):
+    """Deep touchscreen style (1.2.0); every field optional.
+
+    Old themes without a "screen" object keep working: defaults are derived
+    from the theme colors/radius/glow, so they still get gradient
+    backgrounds and themed button shape/borders on the touchscreen.
+    """
+    c = theme["colors"]
+    out = {
+        "background": "gradient",
+        "background_to": _mix(c["background"], c["accent2"], 0.35),
+        "primary_to": c["accent2"],
+        "button_radius": max(0, min(28, int(theme.get("radius", 8)))),
+        "border_width": 2 if theme.get("glow") else 1,
+        "border_color": c["accent"],
+        "font_scale": 1.0,
+        "pattern": "none",
+        "shadow": bool(theme.get("glow")),
+    }
+    if not isinstance(scr, dict):
+        return out
+    if scr.get("background") in ("gradient", "flat"):
+        out["background"] = scr["background"]
+    for key in ("background_to", "primary_to", "border_color"):
+        v = scr.get(key)
+        if isinstance(v, str) and COLOR_RE.match(v.strip()):
+            out[key] = v.strip()
+    try:
+        out["button_radius"] = max(0, min(28, int(scr["button_radius"])))
+    except Exception:
+        pass
+    try:
+        out["border_width"] = max(0, min(4, int(scr["border_width"])))
+    except Exception:
+        pass
+    try:
+        out["font_scale"] = max(0.9, min(1.15, float(scr["font_scale"])))
+    except Exception:
+        pass
+    if scr.get("pattern") in ("none", "grid", "dots", "stripes", "checker"):
+        out["pattern"] = scr["pattern"]
+    if "shadow" in scr:
+        out["shadow"] = bool(scr["shadow"])
     return out
 
 
@@ -390,7 +452,30 @@ def theme_css(theme):
                      + ':wght@400;700&display=swap">')
     glow = ("box-shadow:0 0 14px " + c["accent"] + "66, inset 0 0 8px "
             + c["accent"] + "33;") if theme["glow"] else ""
-    bg = theme["gradient"] or c["background"]
+    scr = theme.get("screen") or sanitize_screen(None, theme)
+    primary = c["accent"] if _contrast_white(c["accent"]) >= 1.8 else c["accent2"]
+    primary_to = scr["primary_to"]
+    if primary_to.lower() == primary.lower():
+        primary_to = c["accent"]
+    btn_bg = ("linear-gradient(135deg,%s,%s)" % (primary, primary_to)
+              if scr["background"] == "gradient" else primary)
+    patterns = {
+        "grid": ("repeating-linear-gradient(0deg,%s22 0 1px,transparent 1px 28px),"
+                 "repeating-linear-gradient(90deg,%s22 0 1px,transparent 1px 28px),"
+                 % (c["accent"], c["accent"])),
+        "dots": ("radial-gradient(circle,%s55 2px,transparent 3px) 0 0/26px 26px,"
+                 % c["accent"]),
+        "stripes": ("repeating-linear-gradient(45deg,%s18 0 14px,transparent 14px 28px),"
+                    % c["accent"]),
+        "checker": ("repeating-conic-gradient(%s14 0%% 25%%,transparent 0%% 50%%) "
+                    "0 0/36px 36px," % c["accent"]),
+        "none": "",
+    }
+    bg = patterns.get(scr["pattern"], "") + (
+        theme["gradient"] or ("linear-gradient(160deg,%s,%s)"
+                              % (c["background"], scr["background_to"])
+                              if scr["background"] == "gradient"
+                              else c["background"]))
     if theme["background_image"]:
         bg = "url(\"" + theme["background_image"] + "\") center/cover fixed, " + bg
     css = """
@@ -399,11 +484,11 @@ def theme_css(theme):
 *{box-sizing:border-box}body{font-family:'%(font)s',sans-serif;background:%(bgcss)s;
 color:var(--text);max-width:640px;margin:20px auto;padding:0 16px;min-height:90vh}
 h1{color:var(--accent);text-shadow:0 0 12px var(--accent)}
-.card{background:var(--surface);border:2px solid var(--accent);border-radius:var(--radius);
+.card{background:linear-gradient(160deg,var(--surface),%(bg)s);border:%(bw)dpx solid %(bcol)s;border-radius:%(brad)dpx;
 padding:16px;margin:12px 0;%(glow)s}
 button,.btn{font-family:inherit;font-size:16px;font-weight:700;padding:12px 18px;margin:4px;
-border:2px solid var(--accent);border-radius:var(--radius);cursor:pointer;
-background:var(--accent2);color:#fff;text-decoration:none;display:inline-block}
+border:%(bw)dpx solid %(bcol)s;border-radius:%(brad)dpx;cursor:pointer;
+background:%(btnbg)s;color:#fff;text-decoration:none;display:inline-block;%(glow)s}
 button:hover,.btn:hover{filter:brightness(1.2)}
 .pause{background:#f5a623}.resume{background:#2ecc71}.cancel{background:#e74c3c}
 .heat{background:#555}.big{font-size:30px;font-weight:700;color:var(--accent)}
@@ -421,7 +506,9 @@ background:#00000033;color:var(--text)}
 a{color:var(--accent)}
 """ % {"bg": c["background"], "surface": c["surface"], "accent": c["accent"],
        "accent2": c["accent2"], "text": c["text"], "muted": c["muted"],
-       "radius": theme["radius"], "font": font, "bgcss": bg, "glow": glow}
+       "radius": theme["radius"], "font": font, "bgcss": bg, "glow": glow,
+       "bw": scr["border_width"], "bcol": scr["border_color"],
+       "brad": scr["button_radius"], "btnbg": btn_bg}
     return font_link, css
 
 
@@ -485,9 +572,10 @@ def settings_page():
 <p><a href="/">&larr; Back to dashboard</a></p>
 <p class="muted">You can also change the theme on the printer screen:
 Rinkhals <b>Manage apps</b> &rarr; <b>Kobra GUI</b> &rarr; settings icon.
-Both places save to the same config file. Since 1.1.0 the theme also
-recolors the whole printer touchscreen (home screen, menus, settings and
-the Rinkhals screens); the screen restarts once when the theme changes,
+Both places save to the same config file. The theme restyles the whole
+printer touchscreen (home screen, menus, settings and the Rinkhals
+screens): gradient backgrounds, button shape and borders, not just
+colors. The screen restarts once when the theme changes,
 never during a print. Pick <b>default</b> there to restore the stock
 Anycubic colors.</p>
 <div class="card"><h3>Pick a theme from GitHub Pages</h3>
@@ -576,8 +664,14 @@ loadThemes();
 #     That restarts K3SysUi from the unmodified Rinkhals-patched binary and
 #     restores lvgl_rinkhals.py from backup. A plain reboot also always
 #     boots the stock UI first; this app re-applies the theme afterwards.
-#   * Icons/logo are PNGs inside the binary and keep their stock colors;
-#     only the palette (backgrounds, bars, buttons, text, accents) changes.
+#   * Icons/logo are PNGs inside the binary and keep their stock colors.
+#     Since 1.2.0 the compressed QSS stylesheets are also restyled, not
+#     just recolored: gradient page/button/bar backgrounds, button corner
+#     radius, border width/color and font sizes come from the theme's
+#     "screen" object. That is length-changing, so it only happens inside
+#     decompressed Qt resources (raw length field updated, recompressed
+#     stream must fit its slot, with step-by-step fallback to plain
+#     recolor); plain-text styles keep same-length palette replacement.
 # ---------------------------------------------------------------------------
 
 _screen_lock = threading.Lock()
@@ -729,8 +823,21 @@ def _backup_screen_originals(stock_path, patch_path):
     return stock_md5
 
 
+def _lv_color(hex_color):
+    r, g, b = _rgb(hex_color)
+    return "lv.color_make(%d, %d, %d)" % (r, g, b)
+
+
 def _patch_lvgl_ui(theme, primary):
-    """Recolor the Rinkhals touch UI; theme=None restores the original."""
+    """Deep-theme the Rinkhals touch UI; theme=None restores the original.
+
+    1.2.0: besides the COLOR_* constants this rewrites the shared LVGL
+    styles in lvgl_rinkhals.py - screen gradient (colors + direction),
+    panel/button/checkbox/modal/tag shape (radius, border width/color,
+    shadow), title-bar accent strip and font sizes. Patching always starts
+    from the pristine backup when one exists, so switching themes is
+    idempotent (the 1.1.0 radius patch only worked once).
+    """
     if not os.path.exists(LVGL_UI_FILE):
         return False
     backup_lvgl = os.path.join(SCREEN_BACKUP_DIR, "lvgl_rinkhals.py.orig")
@@ -741,6 +848,7 @@ def _patch_lvgl_ui(theme, primary):
             return True
         return False
     c = theme["colors"]
+    scr = theme.get("screen") or sanitize_screen(None, theme)
     colors = {
         "COLOR_PRIMARY": primary,
         "COLOR_BACKGROUND": c["background"],
@@ -750,26 +858,131 @@ def _patch_lvgl_ui(theme, primary):
         "COLOR_DISABLED": c["muted"],
         "COLOR_SHADOW": c["surface"],
     }
-    with open(LVGL_UI_FILE) as f:
+    src_path = backup_lvgl if os.path.exists(backup_lvgl) else LVGL_UI_FILE
+    with open(src_path) as f:
         src = f.read()
+    if src.startswith("# Kobra GUI screen theme:"):
+        src = src[src.find("\n") + 1:]
     marker = "# Kobra GUI screen theme: %s (original backed up in %s)" % (
         theme["id"], backup_lvgl)
-    if src.startswith("# Kobra GUI screen theme:"):
-        src = marker + src[src.find("\n"):]
-    else:
-        src = marker + "\n" + src
+    src = marker + "\n" + src
     for name, hex_color in colors.items():
-        r, g, b = _rgb(hex_color)
         src, n = re.subn(r"^%s = .*$" % name,
-                         "%s = lv.color_make(%d, %d, %d)" % (name, r, g, b),
+                         "%s = %s" % (name, _lv_color(hex_color)),
                          src, count=1, flags=re.M)
         if n == 0:
             raise RuntimeError("%s not found in lvgl_rinkhals.py" % name)
-    # Button corner radius follows the theme (first radius in the file is
-    # the screen style's 0, the button style is the dpx(8) one).
-    radius = max(0, min(20, int(theme.get("radius", 8))))
-    src = src.replace("set_radius(lv.dpx(8))",
-                      "set_radius(lv.dpx(%d))" % radius, 1)
+
+    radius = scr["button_radius"]
+    border_w = scr["border_width"]
+    border_c = _lv_color(scr["border_color"])
+    surface_c = _lv_color(c["surface"])
+    primary_c = _lv_color(primary)
+    bg_to_c = _lv_color(scr["background_to"]
+                        if scr["background"] == "gradient"
+                        else c["background"])
+
+    def sub(pattern, repl, count=1):
+        nonlocal_src[0], n = re.subn(pattern, repl, nonlocal_src[0],
+                                     count=count, flags=re.M)
+        return n
+    nonlocal_src = [src]
+
+    # Screen gradient: stops + direction per pattern.
+    sub(r"colors = \[\n.*?\n    \]",
+        "colors = [\n        COLOR_BACKGROUND,\n        %s\n    ]" % bg_to_c)
+    directions = {  # (x1, y1, x2, y2) in percent
+        "grid": (0, 0, 100, 100), "dots": (0, 0, 0, 100),
+        "stripes": (0, 0, 100, 0), "checker": (0, 100, 100, 0),
+        "none": (0, 0, 100, 50),
+    }
+    x1, y1, x2, y2 = directions.get(scr["pattern"], directions["none"])
+    sub(r"gradient_background\.linear_init\(.*\)",
+        "gradient_background.linear_init(lv.pct(%d), lv.pct(%d), "
+        "lv.pct(%d), lv.pct(%d), lv.GRAD_EXTEND.PAD)" % (x1, y1, x2, y2))
+
+    # Font sizes follow font_scale (text 19, title 22, subtitle 16).
+    scale = scr["font_scale"]
+    for fn, base in (("get_font_text", 19), ("get_font_title", 22),
+                     ("get_font_subtitle", 16)):
+        size = max(12, int(round(base * scale)))
+        sub(r"(def %s\(\): return lv\.tiny_ttf_create_file\([^,]+, )"
+            r"int\(lv\.dpx\(\d+\)\)" % fn,
+            r"\g<1>int(lv.dpx(%d))" % size)
+
+    src = nonlocal_src[0]
+
+    def line_sub(anchor, pattern, repl):
+        """Replace pattern on the first line after anchor containing it."""
+        lines = src.split("\n")
+        seen = False
+        for i, line in enumerate(lines):
+            if anchor in line:
+                seen = True
+                continue
+            if seen and re.search(pattern, line):
+                lines[i] = re.sub(pattern, repl, line, count=1)
+                return "\n".join(lines), True
+            if seen and line.startswith("def "):
+                break
+        return src, False
+
+    # Panel border/radius, button fill/border/radius/shadow, pressed fill,
+    # checkbox/modal/tag radius, title-bar accent strip.
+    src, _ = line_sub("def get_style_panel():",
+                      r"set_bg_opa\(lv\.OPA\.TRANSP\)",
+                      "set_bg_opa(lv.OPA._40)\n    style_panel."
+                      "set_bg_color(%s)" % surface_c)
+    src, _ = line_sub("def get_style_panel():",
+                      r"set_border_color\(.*\)",
+                      "set_border_color(%s)" % border_c)
+    src, _ = line_sub("def get_style_panel():",
+                      r"set_border_width\(\d+\)",
+                      "set_border_width(%d)" % border_w)
+    src, _ = line_sub("def get_style_panel():",
+                      r"set_radius\(0\)",
+                      "set_radius(lv.dpx(%d))" % max(0, radius // 2))
+    src, _ = line_sub("def get_style_button():",
+                      r"set_bg_color\(.*\)",
+                      "set_bg_color(%s)" % surface_c)
+    src, _ = line_sub("def get_style_button():",
+                      r"set_border_color\(.*\)",
+                      "set_border_color(%s)" % border_c)
+    src, _ = line_sub("def get_style_button():",
+                      r"set_border_width\(\d+\)",
+                      "set_border_width(%d)" % border_w)
+    src, _ = line_sub("def get_style_button():",
+                      r"set_shadow_width\(0\)",
+                      "set_shadow_width(%d)\n    style_button."
+                      "set_shadow_color(%s)"
+                      % (14 if scr["shadow"] else 0, border_c))
+    src, _ = line_sub("def get_style_button():",
+                      r"set_radius\(lv\.dpx\(\d+\)\)",
+                      "set_radius(lv.dpx(%d))" % radius)
+    src, _ = line_sub("def get_style_button_pressed():",
+                      r"set_bg_color\(.*\)",
+                      "set_bg_color(%s)" % primary_c)
+    src, _ = line_sub("def get_style_checkbox():",
+                      r"set_radius\(lv\.dpx\(\d+\)\)",
+                      "set_radius(lv.dpx(%d))" % radius)
+    src, _ = line_sub("def get_style_checkbox():",
+                      r"set_border_color\(.*\)",
+                      "set_border_color(%s)" % border_c)
+    src, _ = line_sub("def get_style_tag():",
+                      r"set_radius\(lv\.dpx\(\d+\)\)",
+                      "set_radius(lv.dpx(%d))" % (25 if radius >= 12 else radius))
+    src, _ = line_sub("def get_style_modal():",
+                      r"set_radius\(\d+\)",
+                      "set_radius(lv.dpx(%d))" % radius)
+    src, _ = line_sub("def get_style_title_bar():",
+                      r"set_bg_opa\(lv\.OPA\.TRANSP\)",
+                      "set_bg_opa(lv.OPA.COVER)\n    style_title_bar."
+                      "set_bg_color(%s)\n    style_title_bar."
+                      "set_border_side(lv.BORDER_SIDE.BOTTOM)\n    "
+                      "style_title_bar.set_border_width(%d)\n    "
+                      "style_title_bar.set_border_color(%s)"
+                      % (_lv_color(_mix(c["background"], primary, 0.3)),
+                         max(1, border_w), border_c))
     tmp = LVGL_UI_FILE + ".kobra-gui-tmp"
     with open(tmp, "w") as f:
         f.write(src)
@@ -821,7 +1034,114 @@ def _best_compress(raw, slot):
     return None
 
 
-def _recolor_compressed_resources(data, palette):
+def _qss_gradient(start, end, diagonal=True):
+    x2, y2 = (1, 1) if diagonal else (0, 1)
+    return ("background:qlineargradient(x1:0,y1:0,x2:%d,y2:%d,"
+            "stop:0 %s,stop:1 %s)" % (x2, y2, start, end)).encode()
+
+
+def _deepen_qss(raw, theme, palette, primary, level):
+    """Restyle a QSS stylesheet beyond palette colors (1.2.0).
+
+    level 3: gradient backgrounds/buttons/bars + shape + borders + fonts
+    level 2: page/primary gradients + shape + borders + fonts
+    level 1: shape + borders + fonts only
+    level 0: palette recolor only (1.1.0 behavior)
+    Only ever applied to decompressed Qt resources, whose raw length may
+    change as long as the recompressed stream fits its slot. Plain-text
+    styles elsewhere in the binary keep same-length palette replacement,
+    so no binary offsets ever move. Returns (bytes, deep_replacements).
+    """
+    c = theme["colors"]
+    scr = theme.get("screen") or sanitize_screen(None, theme)
+    mod = raw
+    deep = [0]
+    primary_to = scr["primary_to"]
+    if primary_to.lower() == primary.lower():
+        primary_to = c["accent"]
+    if level >= 2 and scr["background"] == "gradient":
+        targets = [
+            # page / home backgrounds -> diagonal theme gradient
+            (rb"background-color\s*:\s*#(?:000000|1E1E1E|1F1F1F)\b",
+             _qss_gradient(c["background"], scr["background_to"])),
+            # primary (Print) button -> accent gradient
+            (rb"background-color\s*:\s*#(?:438DFF|0092FF)\b",
+             _qss_gradient(primary, primary_to)),
+        ]
+        if level >= 3:
+            targets += [
+                # bottom bar / cards
+                (rb"background-color\s*:\s*#292929\b",
+                 _qss_gradient(_mix(c["background"], c["surface"], 0.55),
+                               scr["background_to"])),
+                # panels / list rows / secondary buttons
+                (rb"background-color\s*:\s*#(?:424242|4B4B4B)\b",
+                 _qss_gradient(c["surface"],
+                               _mix(c["surface"], c["background"], 0.45))),
+            ]
+        for pattern, repl in targets:
+            mod, n = re.subn(pattern, repl.replace(b"\\", b"\\\\"),
+                             mod, flags=re.I)
+            deep[0] += n
+    elif level >= 2:
+        # Flat themes still get a gradient primary button.
+        mod, n = re.subn(
+            rb"background-color\s*:\s*#(?:438DFF|0092FF)\b",
+            _qss_gradient(primary, primary_to).replace(
+                b"\\", b"\\\\"), mod, flags=re.I)
+        deep[0] += n
+    if level >= 1:
+        radius = scr["button_radius"]
+
+        def radius_repl(m):
+            deep[0] += 1
+            orig = int(m.group(2))
+            value = radius if orig > 0 else 0
+            return m.group(1) + str(value).encode() + b"px"
+        mod = re.sub(rb"(border(?:-(?:top|bottom)-(?:left|right))?-radius"
+                     rb"\s*:\s*)(\d+)px", radius_repl, mod, flags=re.I)
+
+        def border_repl(m):
+            deep[0] += 1
+            return (m.group(1) + str(scr["border_width"]).encode()
+                    + b"px " + m.group(3))
+        mod = re.sub(rb"(border(?:-(?:top|bottom|left|right))?\s*:\s*)"
+                     rb"(\d+)px\s+(solid|dashed|dotted)",
+                     border_repl, mod, flags=re.I)
+        mod, n = re.subn(
+            rb"(border(?:-(?:top|bottom|left|right))?\s*:\s*\d+px\s+"
+            rb"(?:solid|dashed|dotted)\s+)"
+            rb"#(?:333333|424242|4B4B4B|6F6F6F|808080)\b",
+            rb"\g<1>" + scr["border_color"].encode(), mod, flags=re.I)
+        deep[0] += n
+        # Border colors that were plain grays become the theme border color.
+        mod, n = re.subn(
+            rb"(border(?:-(?:top|bottom|left|right))?-color\s*:\s*)"
+            rb"#(?:333333|424242|4B4B4B|6F6F6F|808080)\b",
+            rb"\g<1>" + scr["border_color"].encode(), mod, flags=re.I)
+        deep[0] += n
+        if scr["font_scale"] != 1.0:
+            def font_repl(m):
+                deep[0] += 1
+                size = max(9, int(round(int(m.group(2))
+                                        * scr["font_scale"])))
+                return m.group(1) + str(size).encode() + b"px"
+            mod = re.sub(rb"(font-size\s*:\s*)(\d+)px", font_repl, mod,
+                         flags=re.I)
+    mod, count = _recolor_bytes(mod, palette)
+    return mod, count + deep[0]
+
+
+def _trim_qss(mod):
+    """Shrink QSS without changing rules: comments + whitespace."""
+    trimmed = re.sub(rb"/\*.*?\*/", b"", mod, flags=re.S)
+    trimmed = re.sub(rb"[ \t]+\r?\n", b"\n", trimmed)
+    trimmed = re.sub(rb"\n\s*\n+", b"\n", trimmed)
+    trimmed = re.sub(rb"\s*([{}:;,])\s*", rb"\1", trimmed)
+    return trimmed
+
+
+def _recolor_compressed_resources(data, palette, theme=None, primary=None):
     """Recolor zlib-compressed Qt resources (the .qss stylesheets).
 
     The main QSS files (CommonStyle.qss etc., which style e.g. the Print
@@ -863,19 +1183,29 @@ def _recolor_compressed_resources(data, palette):
             continue
         spans.append((i, i + slot))
         i += slot
-        mod, count = _recolor_bytes(raw, palette)
-        if not count:
-            continue
-        comp = _best_compress(mod, slot)
-        if comp is None:
-            # Trim QSS comments and blank lines to make room; the rules
-            # themselves are untouched.
-            trimmed = re.sub(rb"/\*.*?\*/", b"", mod, flags=re.S)
-            trimmed = re.sub(rb"[ \t]+\r?\n", b"\n", trimmed)
-            trimmed = re.sub(rb"\n\s*\n+", b"\n", trimmed)
-            comp = _best_compress(trimmed, slot)
-            if comp is not None:
-                mod = trimmed
+        # Deep styling (1.2.0) with graceful fallback: if the fully
+        # restyled stylesheet cannot fit its compressed slot, drop
+        # gradient targets step by step down to plain palette recolor.
+        mod = comp = None
+        count = 0
+        levels = (3, 2, 1, 0) if theme is not None else (0,)
+        for level in levels:
+            if theme is not None:
+                cand, cand_count = _deepen_qss(raw, theme, palette,
+                                               primary, level)
+            else:
+                cand, cand_count = _recolor_bytes(raw, palette)
+            if not cand_count:
+                continue
+            cand_comp = _best_compress(cand, slot)
+            if cand_comp is None:
+                trimmed = _trim_qss(cand)
+                cand_comp = _best_compress(trimmed, slot)
+                if cand_comp is not None:
+                    cand = trimmed
+            if cand_comp is not None:
+                mod, comp, count = cand, cand_comp, cand_count
+                break
         if comp is None:
             continue  # leave this stylesheet stock rather than corrupt it
         # Verify round-trip before writing anything.
@@ -895,12 +1225,12 @@ def _build_themed_binary(base_path, theme):
         data = f.read()
     replacements = 0
     if theme is not None:
-        palette, _primary = screen_palette(theme)
+        palette, primary = screen_palette(theme)
         # Compressed QSS resources first, then plain-text colors everywhere
         # else (inline stylesheets and SVG icons), skipping the compressed
         # streams so their bytes are never mangled by text replacement.
         data, qss_replacements, spans = _recolor_compressed_resources(
-            data, palette)
+            data, palette, theme, primary)
         pattern = re.compile(rb"#([0-9a-fA-F]{6})\b")
         plain = [0]
 
@@ -1053,9 +1383,10 @@ def apply_screen_theme(theme, force=False):
         return {"ok": True, "skipped": "no K3SysUi (not on a Kobra printer)"}
     theme_id = theme["id"] if theme else "default"
     signature = hashlib.md5(json.dumps(
-        {"id": theme_id,
+        {"id": theme_id, "version": VERSION,
          "colors": theme["colors"] if theme else None,
-         "radius": theme.get("radius") if theme else None},
+         "radius": theme.get("radius") if theme else None,
+         "screen": theme.get("screen") if theme else None},
         sort_keys=True).encode()).hexdigest()
     state = load_json(SCREEN_STATE, {}) or {}
     if not force and state.get("signature") == signature \

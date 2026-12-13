@@ -1,7 +1,7 @@
 {
   "id": "clean-light",
   "name": "Clean Light",
-  "description": "Bright and minimal",
+  "description": "Bright, flat and minimal",
   "colors": {
     "background": "#f4f6f8",
     "surface": "#ffffff",
@@ -14,5 +14,16 @@
   "radius": 14,
   "glow": false,
   "gradient": null,
-  "background_image": null
+  "background_image": null,
+  "screen": {
+    "background": "flat",
+    "background_to": "#e8eef4",
+    "primary_to": "#00a2ff",
+    "button_radius": 14,
+    "border_width": 1,
+    "border_color": "#d5dde6",
+    "font_scale": 0.95,
+    "pattern": "none",
+    "shadow": false
+  }
 }

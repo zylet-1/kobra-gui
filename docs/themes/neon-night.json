@@ -1,7 +1,7 @@
 {
   "id": "neon-night",
   "name": "Neon Night",
-  "description": "Black with pink and cyan neon",
+  "description": "Black with pink and cyan neon, striped pattern",
   "colors": {
     "background": "#000000",
     "surface": "#0d0d17",
@@ -14,5 +14,16 @@
   "radius": 12,
   "glow": true,
   "gradient": "radial-gradient(circle at 50% 0%,#1a0533,#000000 70%)",
-  "background_image": null
+  "background_image": null,
+  "screen": {
+    "background": "gradient",
+    "background_to": "#1a0533",
+    "primary_to": "#00f0ff",
+    "button_radius": 12,
+    "border_width": 2,
+    "border_color": "#00f0ff",
+    "font_scale": 1.0,
+    "pattern": "stripes",
+    "shadow": true
+  }
 }

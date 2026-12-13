@@ -1,7 +1,7 @@
 {
   "id": "fortnite",
   "name": "Fortnite",
-  "description": "Purple-blue gradient, bright accents, rounded cards",
+  "description": "Purple-to-blue gradient, bright accents, strongly rounded buttons",
   "colors": {
     "background": "#1b0f3b",
     "surface": "#2d1b69",
@@ -14,5 +14,16 @@
   "radius": 18,
   "glow": true,
   "gradient": "linear-gradient(150deg,#3b0f6e,#1e5eff 70%,#00c2ff)",
-  "background_image": null
+  "background_image": null,
+  "screen": {
+    "background": "gradient",
+    "background_to": "#1e5eff",
+    "primary_to": "#ff8a00",
+    "button_radius": 20,
+    "border_width": 2,
+    "border_color": "#9d4dff",
+    "font_scale": 1.05,
+    "pattern": "none",
+    "shadow": true
+  }
 }

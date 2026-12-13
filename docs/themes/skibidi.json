@@ -1,7 +1,7 @@
 {
   "id": "skibidi",
   "name": "Skibidi",
-  "description": "Crazy bright colors, huge rounding, strong contrast",
+  "description": "Pink-purple-cyan gradient, huge rounding, thick pink borders, dot pattern",
   "colors": {
     "background": "#12002e",
     "surface": "#3d0066",
@@ -14,5 +14,16 @@
   "radius": 28,
   "glow": true,
   "gradient": "linear-gradient(140deg,#ff2ea6,#7b2eff 45%,#00e5ff)",
-  "background_image": null
+  "background_image": null,
+  "screen": {
+    "background": "gradient",
+    "background_to": "#7b2eff",
+    "primary_to": "#00e5ff",
+    "button_radius": 24,
+    "border_width": 4,
+    "border_color": "#ff2ea6",
+    "font_scale": 1.1,
+    "pattern": "dots",
+    "shadow": true
+  }
 }
