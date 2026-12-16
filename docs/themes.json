@@ -7,6 +7,12 @@
       "url": "https://zylet-1.github.io/kobra-gui/themes/geometry-dash.json"
     },
     {
+      "id": "geometry-dash-christmas",
+      "name": "Geometry Dash Christmas",
+      "description": "Christmas game-menu look: deep pine-blue grid, red and green square buttons, thick white borders, ornament dots and neon glow",
+      "url": "https://zylet-1.github.io/kobra-gui/themes/geometry-dash-christmas.json"
+    },
+    {
       "id": "fortnite",
       "name": "Fortnite",
       "description": "Purple-to-blue gradient, bright accents, strongly rounded buttons",

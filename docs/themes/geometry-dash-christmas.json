@@ -1,0 +1,37 @@
+{
+  "id": "geometry-dash-christmas",
+  "name": "Geometry Dash Christmas",
+  "description": "Christmas game-menu look: deep pine-blue grid, red and green square buttons, thick white borders, ornament dots and neon glow",
+  "colors": {
+    "background": "#041f1a",
+    "surface": "#0a3d2e",
+    "accent": "#e53935",
+    "accent2": "#00c853",
+    "text": "#ffffff",
+    "muted": "#b9f6ca"
+  },
+  "font": "Orbitron",
+  "radius": 2,
+  "glow": true,
+  "gradient": "linear-gradient(180deg,#0b4f3a,#041f1a 55%,#020d1a)",
+  "background_image": null,
+  "screen": {
+    "background": "gradient",
+    "background_to": "#020d1a",
+    "primary_to": "#ff5252",
+    "button_radius": 2,
+    "border_width": 5,
+    "border_color": "#ffffff",
+    "font_scale": 1.1,
+    "pattern": "dots",
+    "shadow": true,
+    "layout": "gd-menu",
+    "glow_strength": 3,
+    "button_height": 84,
+    "button_padding": 16,
+    "button_spacing": 14,
+    "bar_color": "#02120d",
+    "grid_color": "#69f0ae",
+    "primary_border_color": "#ffffff"
+  }
+}

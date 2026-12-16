@@ -46,7 +46,7 @@ RINKHALS_UI_SH = os.environ.get(
 SCREEN_BACKUP_DIR = os.path.join(APP_ROOT, "screen_backup")
 SCREEN_STATE = os.path.join(APP_ROOT, "screen_theme.json")
 VERSION = "1.3.0"
-THEME_IDS = ["geometry-dash", "fortnite", "skibidi", "minecraft", "roblox",
+THEME_IDS = ["geometry-dash", "geometry-dash-christmas", "fortnite", "skibidi", "minecraft", "roblox",
              "neon-night", "clean-light", "custom", "default"]
 _last_fetch = {"url": None, "time": 0}
 

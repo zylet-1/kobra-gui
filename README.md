@@ -54,8 +54,8 @@ dashboard to match. Or publish your own design.
 
 **On the printer screen:** open Rinkhals **Manage apps**, tap the settings
 icon next to **Kobra GUI** and pick a theme from the **Theme** list
-(Geometry Dash, Fortnite, Skibidi, Minecraft, Roblox, Neon Night, Clean
-Light, Custom, or Default). Within a few seconds the whole touchscreen
+(Geometry Dash, Geometry Dash Christmas, Fortnite, Skibidi, Minecraft,
+Roblox, Neon Night, Clean Light, Custom, or Default). Within a few seconds the whole touchscreen
 restarts in the new look and returns to Manage apps. For your own design
 choose **custom** and paste its URL into **Custom theme URL**. The themes
 list address can be changed under the advanced **Themes list URL** setting.
@@ -87,6 +87,7 @@ cached on the printer, so it survives reboots and works offline.
 | Theme | Look |
 |---|---|
 | Geometry Dash | Realistic game-menu look: deep blue grid, big square green button, thick white borders with black outline, neon glow, larger button layout |
+| Geometry Dash Christmas | Christmas game-menu look: deep pine-blue grid, red and green square buttons, thick white borders, ornament dots, neon glow |
 | Fortnite | Purple-to-blue gradient, very rounded buttons, yellow accents |
 | Skibidi | Pink-to-cyan gradient buttons, huge rounding, thick pink borders, bigger fonts, dotted dashboard |
 | Minecraft | Flat green/brown, square buttons, thick brown borders, checkerboard dashboard |
